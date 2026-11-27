@@ -1,0 +1,320 @@
+﻿Domain,Table,Purpose,Column,PostgreSQL definition,Description
+01 Identity & access,users,Account identity and authentication state,id,uuid PRIMARY KEY DEFAULT gen_random_uuid(),Unique row identifier
+01 Identity & access,users,Account identity and authentication state,email,text NOT NULL UNIQUE CHECK (email = lower(btrim(email)) AND length(email)>0),Normalised login email
+01 Identity & access,users,Account identity and authentication state,password_hash,text NOT NULL,Framework-generated password hash; never plaintext
+01 Identity & access,users,Account identity and authentication state,full_name,text NOT NULL,Display name
+01 Identity & access,users,Account identity and authentication state,email_verified_at,timestamptz,Email verification timestamp
+01 Identity & access,users,Account identity and authentication state,status,"text NOT NULL DEFAULT 'active' CHECK (status IN ('active','suspended','disabled'))",Account state
+01 Identity & access,users,Account identity and authentication state,created_at,timestamptz NOT NULL DEFAULT now(),Server creation timestamp
+01 Identity & access,organisations,"Shipper, carrier or broker legal organisation",id,uuid PRIMARY KEY DEFAULT gen_random_uuid(),Unique row identifier
+01 Identity & access,organisations,"Shipper, carrier or broker legal organisation",name,text NOT NULL,Trading name
+01 Identity & access,organisations,"Shipper, carrier or broker legal organisation",kind,"text NOT NULL CHECK (kind IN ('shipper','carrier','broker','platform'))",Organisation type
+01 Identity & access,organisations,"Shipper, carrier or broker legal organisation",registration_no,text,"Company registration identifier, where applicable"
+01 Identity & access,organisations,"Shipper, carrier or broker legal organisation",status,"text NOT NULL DEFAULT 'active' CHECK (status IN ('active','suspended','disabled'))",Operational account state
+01 Identity & access,organisations,"Shipper, carrier or broker legal organisation",created_at,timestamptz NOT NULL DEFAULT now(),Server creation timestamp
+01 Identity & access,memberships,Organisation-scoped user access,id,uuid PRIMARY KEY DEFAULT gen_random_uuid(),Unique row identifier
+01 Identity & access,memberships,Organisation-scoped user access,user_id,uuid NOT NULL REFERENCES users(id),Member account
+01 Identity & access,memberships,Organisation-scoped user access,org_id,uuid NOT NULL REFERENCES organisations(id),Organisation
+01 Identity & access,memberships,Organisation-scoped user access,status,"text NOT NULL DEFAULT 'active' CHECK (status IN ('invited','active','revoked'))",Membership state
+01 Identity & access,memberships,Organisation-scoped user access,created_at,timestamptz NOT NULL DEFAULT now(),Server creation timestamp
+01 Identity & access,roles,Permission bundles,id,uuid PRIMARY KEY DEFAULT gen_random_uuid(),Unique row identifier
+01 Identity & access,roles,Permission bundles,code,text NOT NULL UNIQUE,"Role code, e.g. shipper_admin"
+01 Identity & access,roles,Permission bundles,scope,"text NOT NULL CHECK (scope IN ('organisation','platform'))",Role scope
+01 Identity & access,roles,Permission bundles,created_at,timestamptz NOT NULL DEFAULT now(),Server creation timestamp
+01 Identity & access,permissions,Named backend policy capabilities,id,uuid PRIMARY KEY DEFAULT gen_random_uuid(),Unique row identifier
+01 Identity & access,permissions,Named backend policy capabilities,code,text NOT NULL UNIQUE,Permission code
+01 Identity & access,permissions,Named backend policy capabilities,created_at,timestamptz NOT NULL DEFAULT now(),Server creation timestamp
+01 Identity & access,role_permissions,Permission membership of a role,id,uuid PRIMARY KEY DEFAULT gen_random_uuid(),Unique row identifier
+01 Identity & access,role_permissions,Permission membership of a role,role_id,uuid NOT NULL REFERENCES roles(id),Role
+01 Identity & access,role_permissions,Permission membership of a role,permission_id,uuid NOT NULL REFERENCES permissions(id),Permission
+01 Identity & access,role_permissions,Permission membership of a role,created_at,timestamptz NOT NULL DEFAULT now(),Server creation timestamp
+01 Identity & access,membership_roles,Roles granted to a membership,id,uuid PRIMARY KEY DEFAULT gen_random_uuid(),Unique row identifier
+01 Identity & access,membership_roles,Roles granted to a membership,membership_id,uuid NOT NULL REFERENCES memberships(id),Member
+01 Identity & access,membership_roles,Roles granted to a membership,role_id,uuid NOT NULL REFERENCES roles(id),Granted role
+01 Identity & access,membership_roles,Roles granted to a membership,assigned_by,uuid REFERENCES users(id),Granting actor; nullable for initial bootstrap
+01 Identity & access,membership_roles,Roles granted to a membership,created_at,timestamptz NOT NULL DEFAULT now(),Server creation timestamp
+01 Identity & access,invitations,Expiring one-time organisation invitations,id,uuid PRIMARY KEY DEFAULT gen_random_uuid(),Unique row identifier
+01 Identity & access,invitations,Expiring one-time organisation invitations,org_id,uuid NOT NULL REFERENCES organisations(id),Inviting organisation
+01 Identity & access,invitations,Expiring one-time organisation invitations,email,text NOT NULL CHECK (email=lower(btrim(email))),Normalised invitee address
+01 Identity & access,invitations,Expiring one-time organisation invitations,role_id,uuid NOT NULL REFERENCES roles(id),Proposed role
+01 Identity & access,invitations,Expiring one-time organisation invitations,invited_by,uuid NOT NULL REFERENCES users(id),Authorising actor
+01 Identity & access,invitations,Expiring one-time organisation invitations,token_hash,text NOT NULL UNIQUE,Hash of one-time token
+01 Identity & access,invitations,Expiring one-time organisation invitations,expires_at,timestamptz NOT NULL,Expiry
+01 Identity & access,invitations,Expiring one-time organisation invitations,used_at,timestamptz,Consumption time
+01 Identity & access,invitations,Expiring one-time organisation invitations,created_at,timestamptz NOT NULL DEFAULT now(),Server creation timestamp
+01 Identity & access,broker_delegations,Explicit time-limited assistance authorisation,id,uuid PRIMARY KEY DEFAULT gen_random_uuid(),Unique row identifier
+01 Identity & access,broker_delegations,Explicit time-limited assistance authorisation,broker_org_id,uuid NOT NULL REFERENCES organisations(id),Broker organisation
+01 Identity & access,broker_delegations,Explicit time-limited assistance authorisation,client_org_id,uuid NOT NULL REFERENCES organisations(id),Represented shipper or carrier
+01 Identity & access,broker_delegations,Explicit time-limited assistance authorisation,granted_by,uuid NOT NULL REFERENCES users(id),Client authorising actor
+01 Identity & access,broker_delegations,Explicit time-limited assistance authorisation,scope,text NOT NULL,Approved permission scope
+01 Identity & access,broker_delegations,Explicit time-limited assistance authorisation,expires_at,timestamptz NOT NULL,Authorisation expiry
+01 Identity & access,broker_delegations,Explicit time-limited assistance authorisation,revoked_at,timestamptz,Revocation timestamp
+01 Identity & access,broker_delegations,Explicit time-limited assistance authorisation,created_at,timestamptz NOT NULL DEFAULT now(),Server creation timestamp
+05 Compliance,documents,"Private file metadata, never public URLs",id,uuid PRIMARY KEY DEFAULT gen_random_uuid(),Unique row identifier
+05 Compliance,documents,"Private file metadata, never public URLs",owner_org_id,uuid NOT NULL REFERENCES organisations(id),Owning tenant
+05 Compliance,documents,"Private file metadata, never public URLs",uploaded_by,uuid NOT NULL REFERENCES users(id),Uploader
+05 Compliance,documents,"Private file metadata, never public URLs",storage_key,text NOT NULL UNIQUE,Opaque private object identifier
+05 Compliance,documents,"Private file metadata, never public URLs",mime_type,"text NOT NULL CHECK (mime_type IN ('application/pdf','image/jpeg','image/png'))",Detected content type
+05 Compliance,documents,"Private file metadata, never public URLs",size_bytes,bigint NOT NULL CHECK (size_bytes BETWEEN 1 AND 10485760),File size; 10 MiB proposed limit
+05 Compliance,documents,"Private file metadata, never public URLs",sha256,char(64) NOT NULL CHECK (sha256 ~ '^[0-9a-f]{64}$'),SHA-256 digest
+05 Compliance,documents,"Private file metadata, never public URLs",scan_state,"text NOT NULL DEFAULT 'quarantined' CHECK (scan_state IN ('quarantined','clean','rejected'))",Scan decision
+05 Compliance,documents,"Private file metadata, never public URLs",scanned_at,timestamptz,Scan completion time
+05 Compliance,documents,"Private file metadata, never public URLs",created_at,timestamptz NOT NULL DEFAULT now(),Server creation timestamp
+05 Compliance,verification_records,Organisation verification decision and expiry,id,uuid PRIMARY KEY DEFAULT gen_random_uuid(),Unique row identifier
+05 Compliance,verification_records,Organisation verification decision and expiry,org_id,uuid NOT NULL REFERENCES organisations(id),Reviewed organisation
+05 Compliance,verification_records,Organisation verification decision and expiry,status,"text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected','expired','suspended'))",Decision state
+05 Compliance,verification_records,Organisation verification decision and expiry,reviewed_by,uuid REFERENCES users(id),Reviewer
+05 Compliance,verification_records,Organisation verification decision and expiry,reviewed_at,timestamptz,Decision timestamp
+05 Compliance,verification_records,Organisation verification decision and expiry,reason,text,Decision reason
+05 Compliance,verification_records,Organisation verification decision and expiry,expires_at,timestamptz,Validity end
+05 Compliance,verification_records,Organisation verification decision and expiry,created_at,timestamptz NOT NULL DEFAULT now(),Server creation timestamp
+05 Compliance,verification_documents,Evidence attached to a verification,id,uuid PRIMARY KEY DEFAULT gen_random_uuid(),Unique row identifier
+05 Compliance,verification_documents,Evidence attached to a verification,verification_id,uuid NOT NULL,Verification record
+05 Compliance,verification_documents,Evidence attached to a verification,org_id,uuid NOT NULL,Common tenant
+05 Compliance,verification_documents,Evidence attached to a verification,document_id,uuid NOT NULL,Private evidence document
+05 Compliance,verification_documents,Evidence attached to a verification,created_at,timestamptz NOT NULL DEFAULT now(),Server creation timestamp
+05 Compliance,incidents,Operational incident with separate status,id,uuid PRIMARY KEY DEFAULT gen_random_uuid(),Unique row identifier
+05 Compliance,incidents,Operational incident with separate status,shipment_id,uuid NOT NULL REFERENCES shipments(id),Affected shipment
+05 Compliance,incidents,Operational incident with separate status,reported_by,uuid NOT NULL REFERENCES users(id),Reporting actor
+05 Compliance,incidents,Operational incident with separate status,owner_user_id,uuid REFERENCES users(id),Assigned case owner
+05 Compliance,incidents,Operational incident with separate status,kind,text NOT NULL,Incident category
+05 Compliance,incidents,Operational incident with separate status,severity,"text NOT NULL CHECK (severity IN ('low','medium','high','critical'))",Triage severity
+05 Compliance,incidents,Operational incident with separate status,notes,text NOT NULL,Initial details
+05 Compliance,incidents,Operational incident with separate status,status,"text NOT NULL DEFAULT 'open' CHECK (status IN ('open','investigating','resolved'))",Case state
+05 Compliance,incidents,Operational incident with separate status,resolved_at,timestamptz,Resolution time
+05 Compliance,incidents,Operational incident with separate status,resolution,text,Resolution reason
+05 Compliance,incidents,Operational incident with separate status,created_at,timestamptz NOT NULL DEFAULT now(),Server creation timestamp
+05 Compliance,disputes,Delivery or finance dispute case,id,uuid PRIMARY KEY DEFAULT gen_random_uuid(),Unique row identifier
+05 Compliance,disputes,Delivery or finance dispute case,shipment_id,uuid NOT NULL REFERENCES shipments(id),Affected shipment
+05 Compliance,disputes,Delivery or finance dispute case,raised_by,uuid NOT NULL REFERENCES users(id),Reporting actor
+05 Compliance,disputes,Delivery or finance dispute case,owner_user_id,uuid REFERENCES users(id),Case owner
+05 Compliance,disputes,Delivery or finance dispute case,kind,"text NOT NULL CHECK (kind IN ('delivery','finance'))",Dispute category
+05 Compliance,disputes,Delivery or finance dispute case,reason,text NOT NULL,Dispute reason
+05 Compliance,disputes,Delivery or finance dispute case,status,"text NOT NULL DEFAULT 'open' CHECK (status IN ('open','investigating','resolved'))",Case state
+05 Compliance,disputes,Delivery or finance dispute case,resolved_at,timestamptz,Resolution time
+05 Compliance,disputes,Delivery or finance dispute case,resolution,text,Resolution details
+05 Compliance,disputes,Delivery or finance dispute case,created_at,timestamptz NOT NULL DEFAULT now(),Server creation timestamp
+05 Compliance,case_events,Append-only case timeline and evidence links,id,uuid PRIMARY KEY DEFAULT gen_random_uuid(),Unique row identifier
+05 Compliance,case_events,Append-only case timeline and evidence links,incident_id,uuid REFERENCES incidents(id),Incident when applicable
+05 Compliance,case_events,Append-only case timeline and evidence links,dispute_id,uuid REFERENCES disputes(id),Dispute when applicable
+05 Compliance,case_events,Append-only case timeline and evidence links,actor_user_id,uuid NOT NULL REFERENCES users(id),Case actor
+05 Compliance,case_events,Append-only case timeline and evidence links,document_id,uuid REFERENCES documents(id),Optional evidence
+05 Compliance,case_events,Append-only case timeline and evidence links,event_type,text NOT NULL,Action code
+05 Compliance,case_events,Append-only case timeline and evidence links,notes,text NOT NULL,Decision or update
+05 Compliance,case_events,Append-only case timeline and evidence links,created_at,timestamptz NOT NULL DEFAULT now(),Server creation timestamp
+02 Marketplace,loads,Freight request and lifecycle,id,uuid PRIMARY KEY DEFAULT gen_random_uuid(),Unique row identifier
+02 Marketplace,loads,Freight request and lifecycle,shipper_org_id,uuid NOT NULL REFERENCES organisations(id),Owning shipper
+02 Marketplace,loads,Freight request and lifecycle,created_by,uuid NOT NULL REFERENCES users(id),Creating actor
+02 Marketplace,loads,Freight request and lifecycle,reference,text NOT NULL UNIQUE,Public-facing load reference
+02 Marketplace,loads,Freight request and lifecycle,cargo_description,text NOT NULL,Non-sensitive freight description
+02 Marketplace,loads,Freight request and lifecycle,cargo_category,text NOT NULL,Supported cargo classification
+02 Marketplace,loads,Freight request and lifecycle,equipment_type,text NOT NULL,Required equipment
+02 Marketplace,loads,Freight request and lifecycle,weight_kg,"numeric(12,2) NOT NULL CHECK (weight_kg>0)",Cargo mass
+02 Marketplace,loads,Freight request and lifecycle,status,"text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','published','booked','expired','cancelled'))",Load lifecycle
+02 Marketplace,loads,Freight request and lifecycle,version,integer NOT NULL DEFAULT 1 CHECK (version>0),Optimistic concurrency version
+02 Marketplace,loads,Freight request and lifecycle,expires_at,timestamptz,Bidding deadline
+02 Marketplace,loads,Freight request and lifecycle,published_at,timestamptz,Publication time
+02 Marketplace,loads,Freight request and lifecycle,created_at,timestamptz NOT NULL DEFAULT now(),Server creation timestamp
+02 Marketplace,load_stops,Single pickup and delivery per load,id,uuid PRIMARY KEY DEFAULT gen_random_uuid(),Unique row identifier
+02 Marketplace,load_stops,Single pickup and delivery per load,load_id,uuid NOT NULL REFERENCES loads(id),Parent load
+02 Marketplace,load_stops,Single pickup and delivery per load,kind,"text NOT NULL CHECK (kind IN ('pickup','delivery'))",Stop role
+02 Marketplace,load_stops,Single pickup and delivery per load,region,text NOT NULL,Public search region
+02 Marketplace,load_stops,Single pickup and delivery per load,city,text NOT NULL,Public search city
+02 Marketplace,load_stops,Single pickup and delivery per load,address,text NOT NULL,Restricted exact location
+02 Marketplace,load_stops,Single pickup and delivery per load,contact_name,text,Restricted contact
+02 Marketplace,load_stops,Single pickup and delivery per load,contact_phone,text,Restricted phone
+02 Marketplace,load_stops,Single pickup and delivery per load,instructions,text,Restricted stop instructions
+02 Marketplace,load_stops,Single pickup and delivery per load,window_start,timestamptz NOT NULL,Earliest service time
+02 Marketplace,load_stops,Single pickup and delivery per load,window_end,timestamptz NOT NULL,Latest service time
+02 Marketplace,load_stops,Single pickup and delivery per load,created_at,timestamptz NOT NULL DEFAULT now(),Server creation timestamp
+02 Marketplace,bids,Carrier offer identity for a load,id,uuid PRIMARY KEY DEFAULT gen_random_uuid(),Unique row identifier
+02 Marketplace,bids,Carrier offer identity for a load,load_id,uuid NOT NULL REFERENCES loads(id),Target freight request
+02 Marketplace,bids,Carrier offer identity for a load,carrier_org_id,uuid NOT NULL REFERENCES organisations(id),Offering carrier
+02 Marketplace,bids,Carrier offer identity for a load,created_at,timestamptz NOT NULL DEFAULT now(),Server creation timestamp
+02 Marketplace,bid_versions,Versioned offer terms and revision state,id,uuid PRIMARY KEY DEFAULT gen_random_uuid(),Unique row identifier
+02 Marketplace,bid_versions,Versioned offer terms and revision state,bid_id,uuid NOT NULL REFERENCES bids(id),Stable offer identity
+02 Marketplace,bid_versions,Versioned offer terms and revision state,revision,integer NOT NULL CHECK (revision>0),Revision number
+02 Marketplace,bid_versions,Versioned offer terms and revision state,submitted_by,uuid NOT NULL REFERENCES users(id),Submitting actor
+02 Marketplace,bid_versions,Versioned offer terms and revision state,freight_amount,"numeric(14,2) NOT NULL CHECK (freight_amount>0)",Base freight in ZAR
+02 Marketplace,bid_versions,Versioned offer terms and revision state,platform_fee,"numeric(14,2) NOT NULL CHECK (platform_fee>=0)",Disclosed fee
+02 Marketplace,bid_versions,Versioned offer terms and revision state,tax_amount,"numeric(14,2) NOT NULL CHECK (tax_amount>=0)",Disclosed tax
+02 Marketplace,bid_versions,Versioned offer terms and revision state,total_amount,"numeric(14,2) GENERATED ALWAYS AS (freight_amount+platform_fee+tax_amount) STORED",Computed customer total
+02 Marketplace,bid_versions,Versioned offer terms and revision state,currency,char(3) NOT NULL DEFAULT 'ZAR' CHECK (currency='ZAR'),MVP currency
+02 Marketplace,bid_versions,Versioned offer terms and revision state,terms,text NOT NULL,Quoted commercial terms
+02 Marketplace,bid_versions,Versioned offer terms and revision state,expires_at,timestamptz NOT NULL,Offer expiry
+02 Marketplace,bid_versions,Versioned offer terms and revision state,status,"text NOT NULL DEFAULT 'submitted' CHECK (status IN ('submitted','accepted','rejected','withdrawn','expired','superseded'))",Revision state
+02 Marketplace,bid_versions,Versioned offer terms and revision state,created_at,timestamptz NOT NULL DEFAULT now(),Server creation timestamp
+02 Marketplace,bookings,Immutable award and commercial snapshot,id,uuid PRIMARY KEY DEFAULT gen_random_uuid(),Unique row identifier
+02 Marketplace,bookings,Immutable award and commercial snapshot,load_id,uuid NOT NULL UNIQUE,Awarded load
+02 Marketplace,bookings,Immutable award and commercial snapshot,shipper_org_id,uuid NOT NULL,Booking shipper
+02 Marketplace,bookings,Immutable award and commercial snapshot,carrier_org_id,uuid NOT NULL,Awarded carrier
+02 Marketplace,bookings,Immutable award and commercial snapshot,bid_id,uuid NOT NULL,Awarded offer
+02 Marketplace,bookings,Immutable award and commercial snapshot,bid_version_id,uuid NOT NULL UNIQUE,Accepted revision
+02 Marketplace,bookings,Immutable award and commercial snapshot,accepted_by,uuid NOT NULL REFERENCES users(id),Award actor
+02 Marketplace,bookings,Immutable award and commercial snapshot,freight_amount,"numeric(14,2) NOT NULL CHECK (freight_amount>0)",Agreed base amount
+02 Marketplace,bookings,Immutable award and commercial snapshot,platform_fee,"numeric(14,2) NOT NULL CHECK (platform_fee>=0)",Agreed fee
+02 Marketplace,bookings,Immutable award and commercial snapshot,tax_amount,"numeric(14,2) NOT NULL CHECK (tax_amount>=0)",Agreed tax
+02 Marketplace,bookings,Immutable award and commercial snapshot,total_amount,"numeric(14,2) GENERATED ALWAYS AS (freight_amount+platform_fee+tax_amount) STORED",Agreed total
+02 Marketplace,bookings,Immutable award and commercial snapshot,currency,char(3) NOT NULL DEFAULT 'ZAR' CHECK (currency='ZAR'),Currency
+02 Marketplace,bookings,Immutable award and commercial snapshot,terms_snapshot,text NOT NULL,Immutable accepted terms
+02 Marketplace,bookings,Immutable award and commercial snapshot,rounding_policy,text NOT NULL,Disclosed rounding rule
+02 Marketplace,bookings,Immutable award and commercial snapshot,created_at,timestamptz NOT NULL DEFAULT now(),Server creation timestamp
+03 Fleet,vehicles,Carrier truck and trailer equipment record,id,uuid PRIMARY KEY DEFAULT gen_random_uuid(),Unique row identifier
+03 Fleet,vehicles,Carrier truck and trailer equipment record,carrier_org_id,uuid NOT NULL REFERENCES organisations(id),Owning carrier
+03 Fleet,vehicles,Carrier truck and trailer equipment record,registration_no,text NOT NULL CHECK (registration_no=upper(btrim(registration_no))),Normalised registration
+03 Fleet,vehicles,Carrier truck and trailer equipment record,equipment_type,text NOT NULL,Equipment class
+03 Fleet,vehicles,Carrier truck and trailer equipment record,capacity_kg,"numeric(12,2) NOT NULL CHECK (capacity_kg>0)",Maximum cargo mass
+03 Fleet,vehicles,Carrier truck and trailer equipment record,status,"text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','suspended','retired'))",Eligibility state
+03 Fleet,vehicles,Carrier truck and trailer equipment record,created_at,timestamptz NOT NULL DEFAULT now(),Server creation timestamp
+03 Fleet,drivers,Carrier driver and linked account,id,uuid PRIMARY KEY DEFAULT gen_random_uuid(),Unique row identifier
+03 Fleet,drivers,Carrier driver and linked account,carrier_org_id,uuid NOT NULL REFERENCES organisations(id),Owning carrier
+03 Fleet,drivers,Carrier driver and linked account,user_id,uuid NOT NULL REFERENCES users(id),Driver account
+03 Fleet,drivers,Carrier driver and linked account,status,"text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','suspended','retired'))",Eligibility state
+03 Fleet,drivers,Carrier driver and linked account,created_at,timestamptz NOT NULL DEFAULT now(),Server creation timestamp
+03 Fleet,vehicle_credentials,Vehicle eligibility evidence and expiry,id,uuid PRIMARY KEY DEFAULT gen_random_uuid(),Unique row identifier
+03 Fleet,vehicle_credentials,Vehicle eligibility evidence and expiry,vehicle_id,uuid NOT NULL,Vehicle
+03 Fleet,vehicle_credentials,Vehicle eligibility evidence and expiry,carrier_org_id,uuid NOT NULL,Common tenant
+03 Fleet,vehicle_credentials,Vehicle eligibility evidence and expiry,document_id,uuid NOT NULL,Supporting evidence
+03 Fleet,vehicle_credentials,Vehicle eligibility evidence and expiry,kind,text NOT NULL,Credential type
+03 Fleet,vehicle_credentials,Vehicle eligibility evidence and expiry,status,"text NOT NULL CHECK (status IN ('pending','approved','rejected','revoked'))",Review state
+03 Fleet,vehicle_credentials,Vehicle eligibility evidence and expiry,expires_at,timestamptz NOT NULL,Validity end
+03 Fleet,vehicle_credentials,Vehicle eligibility evidence and expiry,reviewed_by,uuid REFERENCES users(id),Reviewer
+03 Fleet,vehicle_credentials,Vehicle eligibility evidence and expiry,reviewed_at,timestamptz,Decision timestamp
+03 Fleet,vehicle_credentials,Vehicle eligibility evidence and expiry,created_at,timestamptz NOT NULL DEFAULT now(),Server creation timestamp
+03 Fleet,driver_credentials,Driver permits and licence evidence,id,uuid PRIMARY KEY DEFAULT gen_random_uuid(),Unique row identifier
+03 Fleet,driver_credentials,Driver permits and licence evidence,driver_id,uuid NOT NULL,Driver
+03 Fleet,driver_credentials,Driver permits and licence evidence,carrier_org_id,uuid NOT NULL,Common tenant
+03 Fleet,driver_credentials,Driver permits and licence evidence,document_id,uuid NOT NULL,Supporting evidence
+03 Fleet,driver_credentials,Driver permits and licence evidence,kind,text NOT NULL,Credential type
+03 Fleet,driver_credentials,Driver permits and licence evidence,status,"text NOT NULL CHECK (status IN ('pending','approved','rejected','revoked'))",Review state
+03 Fleet,driver_credentials,Driver permits and licence evidence,expires_at,timestamptz NOT NULL,Validity end
+03 Fleet,driver_credentials,Driver permits and licence evidence,reviewed_by,uuid REFERENCES users(id),Reviewer
+03 Fleet,driver_credentials,Driver permits and licence evidence,reviewed_at,timestamptz,Decision timestamp
+03 Fleet,driver_credentials,Driver permits and licence evidence,created_at,timestamptz NOT NULL DEFAULT now(),Server creation timestamp
+04 Shipment operations,shipments,Operational lifecycle for one booking,id,uuid PRIMARY KEY DEFAULT gen_random_uuid(),Unique row identifier
+04 Shipment operations,shipments,Operational lifecycle for one booking,booking_id,uuid NOT NULL UNIQUE,Parent booking
+04 Shipment operations,shipments,Operational lifecycle for one booking,carrier_org_id,uuid NOT NULL,Booked carrier
+04 Shipment operations,shipments,Operational lifecycle for one booking,reference,text NOT NULL UNIQUE,Shipment reference
+04 Shipment operations,shipments,Operational lifecycle for one booking,status,"text NOT NULL DEFAULT 'booked' CHECK (status IN ('booked','assigned','collected','in_transit','arrived','delivered','closed','cancelled'))",Physical lifecycle
+04 Shipment operations,shipments,Operational lifecycle for one booking,version,integer NOT NULL DEFAULT 1 CHECK (version>0),Optimistic concurrency version
+04 Shipment operations,shipments,Operational lifecycle for one booking,created_at,timestamptz NOT NULL DEFAULT now(),Server creation timestamp
+04 Shipment operations,assignments,Truck and driver reservations,id,uuid PRIMARY KEY DEFAULT gen_random_uuid(),Unique row identifier
+04 Shipment operations,assignments,Truck and driver reservations,shipment_id,uuid NOT NULL,Assigned shipment
+04 Shipment operations,assignments,Truck and driver reservations,carrier_org_id,uuid NOT NULL,Common carrier
+04 Shipment operations,assignments,Truck and driver reservations,vehicle_id,uuid NOT NULL,Assigned vehicle
+04 Shipment operations,assignments,Truck and driver reservations,driver_id,uuid NOT NULL,Assigned driver
+04 Shipment operations,assignments,Truck and driver reservations,assigned_by,uuid NOT NULL REFERENCES users(id),Dispatcher
+04 Shipment operations,assignments,Truck and driver reservations,reserved_from,timestamptz NOT NULL,Reservation start
+04 Shipment operations,assignments,Truck and driver reservations,reserved_until,timestamptz NOT NULL,Reservation end
+04 Shipment operations,assignments,Truck and driver reservations,status,"text NOT NULL DEFAULT 'active' CHECK (status IN ('active','revoked','completed'))",Reservation state
+04 Shipment operations,assignments,Truck and driver reservations,ended_at,timestamptz,Revocation or completion time
+04 Shipment operations,assignments,Truck and driver reservations,end_reason,text,Reason for termination
+04 Shipment operations,assignments,Truck and driver reservations,created_at,timestamptz NOT NULL DEFAULT now(),Server creation timestamp
+04 Shipment operations,shipment_events,Append-only state and tracking event log,id,uuid PRIMARY KEY DEFAULT gen_random_uuid(),Unique row identifier
+04 Shipment operations,shipment_events,Append-only state and tracking event log,shipment_id,uuid NOT NULL REFERENCES shipments(id),Parent shipment
+04 Shipment operations,shipment_events,Append-only state and tracking event log,actor_user_id,uuid NOT NULL REFERENCES users(id),Authenticated actor
+04 Shipment operations,shipment_events,Append-only state and tracking event log,client_event_id,uuid NOT NULL,Client-generated retry ID
+04 Shipment operations,shipment_events,Append-only state and tracking event log,expected_version,integer NOT NULL CHECK (expected_version>0),Version supplied by caller
+04 Shipment operations,shipment_events,Append-only state and tracking event log,event_type,text NOT NULL,Domain event code
+04 Shipment operations,shipment_events,Append-only state and tracking event log,from_status,text NOT NULL,Prior state
+04 Shipment operations,shipment_events,Append-only state and tracking event log,to_status,text NOT NULL,Resulting state
+04 Shipment operations,shipment_events,Append-only state and tracking event log,latitude,"numeric(9,6) CHECK (latitude BETWEEN -90 AND 90)",Optional permitted latitude
+04 Shipment operations,shipment_events,Append-only state and tracking event log,longitude,"numeric(9,6) CHECK (longitude BETWEEN -180 AND 180)",Optional permitted longitude
+04 Shipment operations,shipment_events,Append-only state and tracking event log,captured_at,timestamptz,Client location capture time
+04 Shipment operations,shipment_events,Append-only state and tracking event log,reason,text,Transition or exception reason
+04 Shipment operations,shipment_events,Append-only state and tracking event log,created_at,timestamptz NOT NULL DEFAULT now(),Server creation timestamp
+04 Shipment operations,pod_versions,Versioned proof of delivery and decision,id,uuid PRIMARY KEY DEFAULT gen_random_uuid(),Unique row identifier
+04 Shipment operations,pod_versions,Versioned proof of delivery and decision,shipment_id,uuid NOT NULL REFERENCES shipments(id),Delivery shipment
+04 Shipment operations,pod_versions,Versioned proof of delivery and decision,document_id,uuid NOT NULL REFERENCES documents(id),Private file metadata
+04 Shipment operations,pod_versions,Versioned proof of delivery and decision,version,integer NOT NULL CHECK (version>0),Evidence revision
+04 Shipment operations,pod_versions,Versioned proof of delivery and decision,submitted_by,uuid NOT NULL REFERENCES users(id),Submitting actor
+04 Shipment operations,pod_versions,Versioned proof of delivery and decision,status,"text NOT NULL DEFAULT 'pending_review' CHECK (status IN ('pending_review','accepted','disputed','superseded'))",Receipt decision
+04 Shipment operations,pod_versions,Versioned proof of delivery and decision,reviewed_by,uuid REFERENCES users(id),Authorised receipt reviewer
+04 Shipment operations,pod_versions,Versioned proof of delivery and decision,reviewed_at,timestamptz,Decision time
+04 Shipment operations,pod_versions,Versioned proof of delivery and decision,reason,text,Decision or dispute reason
+04 Shipment operations,pod_versions,Versioned proof of delivery and decision,created_at,timestamptz NOT NULL DEFAULT now(),Server creation timestamp
+06 Finance,invoices,Issued immutable invoice record; not a payment instruction,id,uuid PRIMARY KEY DEFAULT gen_random_uuid(),Unique row identifier
+06 Finance,invoices,Issued immutable invoice record; not a payment instruction,booking_id,uuid NOT NULL REFERENCES bookings(id),Source booking
+06 Finance,invoices,Issued immutable invoice record; not a payment instruction,issuer_org_id,uuid NOT NULL REFERENCES organisations(id),"Legal issuer, policy pending"
+06 Finance,invoices,Issued immutable invoice record; not a payment instruction,recipient_org_id,uuid NOT NULL REFERENCES organisations(id),Invoice recipient
+06 Finance,invoices,Issued immutable invoice record; not a payment instruction,invoice_no,text NOT NULL,Issuer reference
+06 Finance,invoices,Issued immutable invoice record; not a payment instruction,issued_by,uuid NOT NULL REFERENCES users(id),Authorised issuer actor
+06 Finance,invoices,Issued immutable invoice record; not a payment instruction,freight_amount,"numeric(14,2) NOT NULL CHECK (freight_amount>=0)",Base freight
+06 Finance,invoices,Issued immutable invoice record; not a payment instruction,platform_fee,"numeric(14,2) NOT NULL CHECK (platform_fee>=0)",Platform fee
+06 Finance,invoices,Issued immutable invoice record; not a payment instruction,tax_amount,"numeric(14,2) NOT NULL CHECK (tax_amount>=0)",Tax
+06 Finance,invoices,Issued immutable invoice record; not a payment instruction,total_amount,"numeric(14,2) GENERATED ALWAYS AS (freight_amount+platform_fee+tax_amount) STORED",Issued total
+06 Finance,invoices,Issued immutable invoice record; not a payment instruction,currency,char(3) NOT NULL DEFAULT 'ZAR' CHECK (currency='ZAR'),Currency
+06 Finance,invoices,Issued immutable invoice record; not a payment instruction,issued_at,timestamptz NOT NULL DEFAULT now(),Issue time
+06 Finance,invoices,Issued immutable invoice record; not a payment instruction,billing_snapshot,jsonb NOT NULL,Issued party details and commercial terms
+06 Finance,invoices,Issued immutable invoice record; not a payment instruction,created_at,timestamptz NOT NULL DEFAULT now(),Server creation timestamp
+06 Finance,invoice_adjustments,Linked debit or credit correction records,id,uuid PRIMARY KEY DEFAULT gen_random_uuid(),Unique row identifier
+06 Finance,invoice_adjustments,Linked debit or credit correction records,invoice_id,uuid NOT NULL REFERENCES invoices(id),Original invoice
+06 Finance,invoice_adjustments,Linked debit or credit correction records,reference,text NOT NULL,Correction reference
+06 Finance,invoice_adjustments,Linked debit or credit correction records,kind,"text NOT NULL CHECK (kind IN ('debit','credit'))",Adjustment sign
+06 Finance,invoice_adjustments,Linked debit or credit correction records,amount,"numeric(14,2) NOT NULL CHECK (amount>0)",Adjustment total in ZAR
+06 Finance,invoice_adjustments,Linked debit or credit correction records,reason,text NOT NULL,Correction reason
+06 Finance,invoice_adjustments,Linked debit or credit correction records,approved_by,uuid NOT NULL REFERENCES users(id),Authorised approver
+06 Finance,invoice_adjustments,Linked debit or credit correction records,created_at,timestamptz NOT NULL DEFAULT now(),Server creation timestamp
+06 Finance,settlement_entries,Append-only external/manual settlement ledger,id,uuid PRIMARY KEY DEFAULT gen_random_uuid(),Unique row identifier
+06 Finance,settlement_entries,Append-only external/manual settlement ledger,invoice_id,uuid NOT NULL REFERENCES invoices(id),Applied invoice
+06 Finance,settlement_entries,Append-only external/manual settlement ledger,kind,"text NOT NULL CHECK (kind IN ('payment','reversal'))",Payment adds; reversal subtracts
+06 Finance,settlement_entries,Append-only external/manual settlement ledger,amount,"numeric(14,2) NOT NULL CHECK (amount>0)",Positive absolute ZAR amount
+06 Finance,settlement_entries,Append-only external/manual settlement ledger,provider,text,External provider identifier
+06 Finance,settlement_entries,Append-only external/manual settlement ledger,external_reference,text,External transaction reference
+06 Finance,settlement_entries,Append-only external/manual settlement ledger,reverses_id,uuid,Original payment for full reversal
+06 Finance,settlement_entries,Append-only external/manual settlement ledger,recorded_by,uuid NOT NULL REFERENCES users(id),Recording actor
+06 Finance,settlement_entries,Append-only external/manual settlement ledger,approved_by,uuid REFERENCES users(id),Correction approver
+06 Finance,settlement_entries,Append-only external/manual settlement ledger,reason,text,Adjustment reason
+06 Finance,settlement_entries,Append-only external/manual settlement ledger,occurred_at,timestamptz NOT NULL,Externally observed timestamp
+06 Finance,settlement_entries,Append-only external/manual settlement ledger,created_at,timestamptz NOT NULL DEFAULT now(),Server creation timestamp
+07 Communication,messages,Shipment-scoped communication thread entries,id,uuid PRIMARY KEY DEFAULT gen_random_uuid(),Unique row identifier
+07 Communication,messages,Shipment-scoped communication thread entries,shipment_id,uuid NOT NULL REFERENCES shipments(id),Thread shipment
+07 Communication,messages,Shipment-scoped communication thread entries,sender_user_id,uuid NOT NULL REFERENCES users(id),Authenticated sender
+07 Communication,messages,Shipment-scoped communication thread entries,body,text NOT NULL CHECK (length(btrim(body)) BETWEEN 1 AND 10000),Plain message text
+07 Communication,messages,Shipment-scoped communication thread entries,created_at,timestamptz NOT NULL DEFAULT now(),Server creation timestamp
+07 Communication,reviews,One review per booked organisation after delivery,id,uuid PRIMARY KEY DEFAULT gen_random_uuid(),Unique row identifier
+07 Communication,reviews,One review per booked organisation after delivery,shipment_id,uuid NOT NULL REFERENCES shipments(id),Reviewed shipment
+07 Communication,reviews,One review per booked organisation after delivery,reviewer_org_id,uuid NOT NULL REFERENCES organisations(id),Reviewing party
+07 Communication,reviews,One review per booked organisation after delivery,reviewed_org_id,uuid NOT NULL REFERENCES organisations(id),Other booked party
+07 Communication,reviews,One review per booked organisation after delivery,actor_user_id,uuid NOT NULL REFERENCES users(id),Submitting actor
+07 Communication,reviews,One review per booked organisation after delivery,rating,smallint NOT NULL CHECK (rating BETWEEN 1 AND 5),Rating
+07 Communication,reviews,One review per booked organisation after delivery,comment,text,Review comment
+07 Communication,reviews,One review per booked organisation after delivery,visibility,"text NOT NULL DEFAULT 'visible' CHECK (visibility IN ('visible','hidden'))",Moderation state
+07 Communication,reviews,One review per booked organisation after delivery,created_at,timestamptz NOT NULL DEFAULT now(),Server creation timestamp
+07 Communication,notifications,Durable per-recipient notification,id,uuid PRIMARY KEY DEFAULT gen_random_uuid(),Unique row identifier
+07 Communication,notifications,Durable per-recipient notification,event_id,uuid NOT NULL REFERENCES outbox_events(id),Source domain event
+07 Communication,notifications,Durable per-recipient notification,recipient_user_id,uuid NOT NULL REFERENCES users(id),Recipient
+07 Communication,notifications,Durable per-recipient notification,subject,text NOT NULL,Notification heading
+07 Communication,notifications,Durable per-recipient notification,body,text NOT NULL,Safe display body
+07 Communication,notifications,Durable per-recipient notification,read_at,timestamptz,Read timestamp
+07 Communication,notifications,Durable per-recipient notification,created_at,timestamptz NOT NULL DEFAULT now(),Server creation timestamp
+08 Infrastructure,audit_events,Append-only security and business audit log,id,uuid PRIMARY KEY DEFAULT gen_random_uuid(),Unique row identifier
+08 Infrastructure,audit_events,Append-only security and business audit log,actor_user_id,uuid REFERENCES users(id),Actor; null for system
+08 Infrastructure,audit_events,Append-only security and business audit log,org_id,uuid REFERENCES organisations(id),Represented tenant; null for platform system
+08 Infrastructure,audit_events,Append-only security and business audit log,resource_type,text NOT NULL,Resource class
+08 Infrastructure,audit_events,Append-only security and business audit log,resource_id,uuid,Affected resource identifier (polymorphic)
+08 Infrastructure,audit_events,Append-only security and business audit log,action,text NOT NULL,Action name
+08 Infrastructure,audit_events,Append-only security and business audit log,reason,text,Required for sensitive changes by service
+08 Infrastructure,audit_events,Append-only security and business audit log,request_id,text NOT NULL,Correlation identifier
+08 Infrastructure,audit_events,Append-only security and business audit log,metadata,jsonb NOT NULL DEFAULT '{}'::jsonb,Redacted action context
+08 Infrastructure,audit_events,Append-only security and business audit log,created_at,timestamptz NOT NULL DEFAULT now(),Server creation timestamp
+08 Infrastructure,outbox_events,Durable domain events for asynchronous dispatch,id,uuid PRIMARY KEY DEFAULT gen_random_uuid(),Unique row identifier
+08 Infrastructure,outbox_events,Durable domain events for asynchronous dispatch,event_type,text NOT NULL,Event name
+08 Infrastructure,outbox_events,Durable domain events for asynchronous dispatch,aggregate_type,text NOT NULL,Resource class
+08 Infrastructure,outbox_events,Durable domain events for asynchronous dispatch,aggregate_id,uuid NOT NULL,Resource identifier
+08 Infrastructure,outbox_events,Durable domain events for asynchronous dispatch,payload,jsonb NOT NULL,Minimal non-secret event payload
+08 Infrastructure,outbox_events,Durable domain events for asynchronous dispatch,attempts,integer NOT NULL DEFAULT 0 CHECK (attempts>=0),Retry counter
+08 Infrastructure,outbox_events,Durable domain events for asynchronous dispatch,available_at,timestamptz NOT NULL DEFAULT now(),Earliest dispatch time
+08 Infrastructure,outbox_events,Durable domain events for asynchronous dispatch,processed_at,timestamptz,Successful publication time
+08 Infrastructure,outbox_events,Durable domain events for asynchronous dispatch,last_error,text,Sanitised failure detail
+08 Infrastructure,outbox_events,Durable domain events for asynchronous dispatch,created_at,timestamptz NOT NULL DEFAULT now(),Server creation timestamp
+08 Infrastructure,idempotency_keys,Retry-safe response records,id,uuid PRIMARY KEY DEFAULT gen_random_uuid(),Unique row identifier
+08 Infrastructure,idempotency_keys,Retry-safe response records,actor_user_id,uuid NOT NULL REFERENCES users(id),Authenticated actor
+08 Infrastructure,idempotency_keys,Retry-safe response records,org_id,uuid NOT NULL REFERENCES organisations(id),Active tenant
+08 Infrastructure,idempotency_keys,Retry-safe response records,operation,text NOT NULL,Operation code
+08 Infrastructure,idempotency_keys,Retry-safe response records,request_key,text NOT NULL,Client supplied idempotency key
+08 Infrastructure,idempotency_keys,Retry-safe response records,payload_hash,char(64) NOT NULL CHECK (payload_hash ~ '^[0-9a-f]{64}$'),Canonical request digest
+08 Infrastructure,idempotency_keys,Retry-safe response records,response_status,smallint CHECK (response_status BETWEEN 200 AND 599),Stored response status
+08 Infrastructure,idempotency_keys,Retry-safe response records,response_body,jsonb,Minimal safe response
+08 Infrastructure,idempotency_keys,Retry-safe response records,expires_at,timestamptz NOT NULL,Retention deadline
+08 Infrastructure,idempotency_keys,Retry-safe response records,created_at,timestamptz NOT NULL DEFAULT now(),Server creation timestamp

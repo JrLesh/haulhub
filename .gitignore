@@ -1,0 +1,28 @@
+# Secrets and local configuration
+.env
+.env.*
+!.env.example
+!.env.*.example
+*.pem
+*.key
+*.pfx
+*.p12
+# Dependencies and build output
+node_modules/
+vendor/
+dist/
+/frontend/.vite/
+/backend/public/build/
+/backend/public/hot
+/backend/storage/*.key
+/backend/database/*.sqlite*
+/backend/bootstrap/cache/*.php
+/backend/storage/logs/*.log
+.phpunit.result.cache
+.phpunit.cache/
+coverage/
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
+*.log

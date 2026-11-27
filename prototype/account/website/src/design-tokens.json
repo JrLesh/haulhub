@@ -1,0 +1,91 @@
+{
+  "version": "1.0",
+  "status": "proposed",
+  "color": {
+    "brand-primary": "#15803D",
+    "brand-bright": "#22C55E",
+    "brand-on-dark": "#4ADE80",
+    "brand-carbon": "#101713",
+    "white": "#FFFFFF",
+    "surface": "#F1F5F3",
+    "surface-raised": "#FFFFFF",
+    "text": "#101713",
+    "text-muted": "#52635A",
+    "border": "#D7E0DA",
+    "focus": "#166534",
+    "success-bg": "#DCFCE7",
+    "success-text": "#166534",
+    "warning-bg": "#FEF3C7",
+    "warning-text": "#92400E",
+    "danger-bg": "#FEE2E2",
+    "danger-text": "#991B1B",
+    "info-bg": "#DBEAFE",
+    "info-text": "#1E40AF",
+    "neutral-bg": "#E5E7EB",
+    "neutral-text": "#374151",
+    "action-hover": "#166534",
+    "action-active": "#14532D",
+    "input-border": "#75877B"
+  },
+  "font": {
+    "family": "Inter, system-ui, sans-serif",
+    "display": "Inter, system-ui, sans-serif",
+    "mono": "ui-monospace, SFMono-Regular, Consolas, monospace",
+    "size": {
+      "xs": "12px",
+      "sm": "14px",
+      "base": "16px",
+      "lg": "18px",
+      "xl": "20px",
+      "2xl": "24px",
+      "3xl": "32px",
+      "4xl": "40px",
+      "hero": "56px"
+    },
+    "weight": {
+      "regular": 400,
+      "medium": 500,
+      "semibold": 600,
+      "bold": 700,
+      "extrabold": 800
+    }
+  },
+  "space": {
+    "4": "4px",
+    "8": "8px",
+    "12": "12px",
+    "16": "16px",
+    "20": "20px",
+    "24": "24px",
+    "32": "32px",
+    "40": "40px",
+    "48": "48px",
+    "64": "64px",
+    "80": "80px"
+  },
+  "radius": {
+    "sm": "6px",
+    "md": "8px",
+    "lg": "12px",
+    "xl": "16px",
+    "pill": "9999px"
+  },
+  "shadow": {
+    "card": "0 1px 3px rgba(16,23,19,.08)"
+  },
+  "breakpoint": {
+    "mobile": "0px",
+    "tablet": "768px",
+    "desktop": "1024px",
+    "wide": "1440px"
+  },
+  "motion": {
+    "fast": "120ms",
+    "normal": "200ms"
+  },
+  "layout": {
+    "sidebar": "248px",
+    "content-max": "1440px",
+    "touch-target": "44px"
+  }
+}

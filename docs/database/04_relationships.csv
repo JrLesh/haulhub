@@ -1,0 +1,83 @@
+﻿Child table,Parent table,Child columns,Parent columns,Optional child reference
+memberships,users,user_id,id,False
+memberships,organisations,org_id,id,False
+role_permissions,roles,role_id,id,False
+role_permissions,permissions,permission_id,id,False
+membership_roles,memberships,membership_id,id,False
+membership_roles,roles,role_id,id,False
+membership_roles,users,assigned_by,id,True
+invitations,organisations,org_id,id,False
+invitations,roles,role_id,id,False
+invitations,users,invited_by,id,False
+broker_delegations,organisations,broker_org_id,id,False
+broker_delegations,organisations,client_org_id,id,False
+broker_delegations,users,granted_by,id,False
+documents,organisations,owner_org_id,id,False
+documents,users,uploaded_by,id,False
+verification_records,organisations,org_id,id,False
+verification_records,users,reviewed_by,id,True
+verification_documents,verification_records,"verification_id, org_id","id, org_id",False
+verification_documents,documents,"document_id, org_id","id, owner_org_id",False
+loads,organisations,shipper_org_id,id,False
+loads,users,created_by,id,False
+load_stops,loads,load_id,id,False
+bids,loads,load_id,id,False
+bids,organisations,carrier_org_id,id,False
+bid_versions,bids,bid_id,id,False
+bid_versions,users,submitted_by,id,False
+bookings,users,accepted_by,id,False
+bookings,loads,"load_id, shipper_org_id","id, shipper_org_id",False
+bookings,bids,"bid_id, load_id, carrier_org_id","id, load_id, carrier_org_id",False
+bookings,bid_versions,"bid_version_id, bid_id","id, bid_id",False
+vehicles,organisations,carrier_org_id,id,False
+drivers,organisations,carrier_org_id,id,False
+drivers,users,user_id,id,False
+vehicle_credentials,users,reviewed_by,id,True
+vehicle_credentials,vehicles,"vehicle_id, carrier_org_id","id, carrier_org_id",False
+vehicle_credentials,documents,"document_id, carrier_org_id","id, owner_org_id",False
+driver_credentials,users,reviewed_by,id,True
+driver_credentials,drivers,"driver_id, carrier_org_id","id, carrier_org_id",False
+driver_credentials,documents,"document_id, carrier_org_id","id, owner_org_id",False
+shipments,bookings,"booking_id, carrier_org_id","id, carrier_org_id",False
+assignments,users,assigned_by,id,False
+assignments,shipments,"shipment_id, carrier_org_id","id, carrier_org_id",False
+assignments,vehicles,"vehicle_id, carrier_org_id","id, carrier_org_id",False
+assignments,drivers,"driver_id, carrier_org_id","id, carrier_org_id",False
+shipment_events,shipments,shipment_id,id,False
+shipment_events,users,actor_user_id,id,False
+pod_versions,shipments,shipment_id,id,False
+pod_versions,documents,document_id,id,False
+pod_versions,users,submitted_by,id,False
+pod_versions,users,reviewed_by,id,True
+incidents,shipments,shipment_id,id,False
+incidents,users,reported_by,id,False
+incidents,users,owner_user_id,id,True
+disputes,shipments,shipment_id,id,False
+disputes,users,raised_by,id,False
+disputes,users,owner_user_id,id,True
+case_events,incidents,incident_id,id,True
+case_events,disputes,dispute_id,id,True
+case_events,users,actor_user_id,id,False
+case_events,documents,document_id,id,True
+invoices,bookings,booking_id,id,False
+invoices,organisations,issuer_org_id,id,False
+invoices,organisations,recipient_org_id,id,False
+invoices,users,issued_by,id,False
+invoice_adjustments,invoices,invoice_id,id,False
+invoice_adjustments,users,approved_by,id,False
+settlement_entries,invoices,invoice_id,id,False
+settlement_entries,users,recorded_by,id,False
+settlement_entries,users,approved_by,id,True
+settlement_entries,settlement_entries,"reverses_id, invoice_id","id, invoice_id",True
+messages,shipments,shipment_id,id,False
+messages,users,sender_user_id,id,False
+reviews,shipments,shipment_id,id,False
+reviews,organisations,reviewer_org_id,id,False
+reviews,organisations,reviewed_org_id,id,False
+reviews,users,actor_user_id,id,False
+audit_events,users,actor_user_id,id,True
+audit_events,organisations,org_id,id,True
+notifications,outbox_events,event_id,id,False
+notifications,users,recipient_user_id,id,False
+idempotency_keys,users,actor_user_id,id,False
+idempotency_keys,organisations,org_id,id,False
