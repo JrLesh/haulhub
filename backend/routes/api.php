@@ -1,10 +1,18 @@
+
 <?php
 
 use App\Http\Controllers\Api\V1\HealthController;
 use App\Http\Middleware\AssignRequestId;
 use Illuminate\Support\Facades\Route;
 
-Route::prefix('v1')->name('api.v1.')->middleware(AssignRequestId::class)->group(function (): void {
-    Route::get('/health', [HealthController::class, 'health'])->name('health');
-    Route::get('/ready', [HealthController::class, 'ready'])->name('ready');
-});
+Route::prefix('v1')->name('api.v1.')
+    ->middleware(AssignRequestId::class)
+    ->group(function (): void {
+        Route::get('/health', [HealthController::class, 'health'])
+            ->name('health');
+
+        Route::get('/ready', [HealthController::class, 'ready'])
+            ->name('ready');
+    });
+
+require __DIR__.'/identity.php';
