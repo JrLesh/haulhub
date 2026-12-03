@@ -26,3 +26,5 @@ __pycache__/
 .DS_Store
 Thumbs.db
 *.log
+# Visual Studio Code configuration
+.vscode/
