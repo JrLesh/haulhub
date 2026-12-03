@@ -19,3 +19,4 @@ require __DIR__.'/identity.php';
 require __DIR__.'/organisations.php';
 require __DIR__.'/freight.php';
 require __DIR__.'/quotations.php';
+require __DIR__.'/bookings.php';
