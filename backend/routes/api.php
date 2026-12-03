@@ -16,3 +16,4 @@ Route::prefix('v1')->name('api.v1.')
     });
 
 require __DIR__.'/identity.php';
+require __DIR__.'/organisations.php';
