@@ -22,3 +22,4 @@ require __DIR__.'/quotations.php';
 require __DIR__.'/bookings.php';
 require __DIR__.'/fleet.php';
 require __DIR__.'/shipments.php';
+require __DIR__.'/finance.php';
