@@ -3,6 +3,7 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Domain\Organisations\OrganisationService as Orgs;
 use App\Domain\Identity\AccessControl;
+use App\Support\Documents\DocumentIntegrity;
 use App\Support\Http\ApiResponse as Api;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\{DB,Mail,Log};
@@ -97,16 +98,16 @@ final class OrganisationController
     }
     public function upload(Request $r,string $organisation) {
         $u=$this->orgs->actor(); $o=$this->orgs->organisation($organisation); $this->orgs->owner($this->orgs->actor(),$o);
-        $d=$r->validate(['document'=>'required|file|mimetypes:application/pdf,image/jpeg,image/png|max:10240']);
+        $d=$r->validate(['document'=>'required|file|mimetypes:application/pdf,image/jpeg,image/png|max:10240','scan_state'=>'prohibited','storage_key'=>'prohibited','sha256'=>'prohibited','owner_org_id'=>'prohibited']);
         $f=$d['document']; $id=(string)Str::uuid(); $key=$o->id.'/'.$id; $disk=$this->orgs->disk();
-        $sha=hash_file('sha256',$f->getRealPath()); $mime=$f->getMimeType(); $size=$f->getSize();
-        abort_unless($sha && $size>0,422);
+        [$sha,$mime,$size]=DocumentIntegrity::inspect($f);
         try {
             DB::transaction(function() use($r,$u,$o,$id,$key,$disk,$f,$sha,$mime,$size) {
                 $locked=$this->orgs->organisation($o->id,true); $this->orgs->owner($this->orgs->actor(),$locked);
                 abort_if(DB::table('haulhub.documents')->where('owner_org_id',$o->id)->count()>=100,409);
                 $stream=fopen($f->getRealPath(),'rb'); if(!$stream) throw new \RuntimeException('Upload stream unavailable.');
                 try { if(!$disk->put($key,$stream)) throw new \RuntimeException('Upload storage failed.'); } finally { if(is_resource($stream)) fclose($stream); }
+                if(!DocumentIntegrity::matches($disk,$key,$sha,$size)) throw new \RuntimeException('Upload integrity verification failed.');
                 DB::table('haulhub.documents')->insert(['id'=>$id,'owner_org_id'=>$o->id,'uploaded_by'=>$u->id,'storage_key'=>$key,'mime_type'=>$mime,'size_bytes'=>$size,'sha256'=>$sha,'scan_state'=>'quarantined']);
                 $this->orgs->audit($r,$u->id,$o->id,'document.quarantined','document',$id);
             });
@@ -118,7 +119,8 @@ final class OrganisationController
         return DB::transaction(function() use($r,$u,$organisation,$d) {
             $o=$this->orgs->organisation($organisation,true); $this->orgs->owner($this->orgs->actor(),$o);
             abort_if(DB::table('haulhub.verification_records')->where('org_id',$o->id)->where('status','pending')->exists(),409);
-            $count=DB::table('haulhub.documents')->where('owner_org_id',$o->id)->whereIn('id',$d['document_ids'])->where('scan_state','!=','rejected')->count(); abort_unless($count===count($d['document_ids']),422);
+            $docs=DB::table('haulhub.documents')->where('owner_org_id',$o->id)->whereIn('id',$d['document_ids'])->where('scan_state','!=','rejected')->get();
+            abort_unless($docs->count()===count($d['document_ids']) && $docs->every(fn($doc)=>DocumentIntegrity::complianceKey($doc)),422);
             $id=(string)Str::uuid(); DB::table('haulhub.verification_records')->insert(['id'=>$id,'org_id'=>$o->id]);
             foreach($d['document_ids'] as $doc) DB::table('haulhub.verification_documents')->insert(['verification_id'=>$id,'org_id'=>$o->id,'document_id'=>$doc]);
             $this->orgs->audit($r,$u->id,$o->id,'verification.submitted','verification',$id);
@@ -138,12 +140,12 @@ final class OrganisationController
     }
     public function download(Request $r,string $organisation,string $document) {
         $this->orgs->admin($this->orgs->actor()); $o=$this->orgs->organisation($organisation); abort_unless(Str::isUuid($document),404);
-        $d=DB::table('haulhub.documents')->where('id',$document)->where('owner_org_id',$o->id)->where('scan_state','clean')->first(); abort_unless($d,404);
+        $d=DB::table('haulhub.documents')->where('id',$document)->where('owner_org_id',$o->id)->where('scan_state','clean')->first(); abort_unless($d && DocumentIntegrity::complianceKey($d),404);
         $disk=$this->orgs->disk(); abort_unless($disk->exists($d->storage_key),404);
-        abort_unless(hash_equals($d->sha256,hash_file('sha256',$disk->path($d->storage_key))),409);
+        abort_unless(DocumentIntegrity::stored($disk,$d),409);
         $ext=['application/pdf'=>'pdf','image/jpeg'=>'jpg','image/png'=>'png'][$d->mime_type];
         $this->orgs->audit($r,$this->orgs->actor()->id,$o->id,'document.downloaded','document',$d->id);
-        return $disk->download($d->storage_key,$d->id.'.'.$ext,['Content-Type'=>'application/octet-stream','X-Content-Type-Options'=>'nosniff','Cache-Control'=>'no-store']);
+        return $disk->download($d->storage_key,$d->id.'.'.$ext,['Content-Type'=>'application/octet-stream','X-Content-Type-Options'=>'nosniff','Cache-Control'=>'private, no-store','Referrer-Policy'=>'no-referrer']);
     }
     public function review(Request $r,string $organisation,string $verification) {
         $u=$this->orgs->actor(); $this->orgs->admin($u); abort_unless(Str::isUuid($verification),404);
@@ -157,7 +159,7 @@ final class OrganisationController
                 $docs=DB::table('haulhub.verification_documents as vd')->join('haulhub.documents as d','d.id','=','vd.document_id')->where('vd.org_id',$o->id)->where('vd.verification_id',$v->id)->select('d.*')->get();
                 abort_if($docs->isEmpty() || $docs->contains(fn($doc)=>$doc->scan_state!=='clean'),409);
                 $disk=$this->orgs->disk();
-                foreach($docs as $doc) abort_unless($disk->exists($doc->storage_key) && hash_equals($doc->sha256,hash_file('sha256',$disk->path($doc->storage_key))),409);
+                foreach($docs as $doc) abort_unless(DocumentIntegrity::complianceKey($doc) && DocumentIntegrity::stored($disk,$doc),409);
             }
             DB::table('haulhub.verification_records')->where('id',$v->id)->update(['status'=>$d['decision'],'reviewed_by'=>$u->id,'reviewed_at'=>now(),'reason'=>$d['reason'],'expires_at'=>$d['decision']==='approved'?now()->addDays($d['valid_days']):null]);
             $this->orgs->audit($r,$u->id,$o->id,'verification.'.$d['decision'],'verification',$v->id,$d['reason']);

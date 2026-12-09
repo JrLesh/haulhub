@@ -179,6 +179,20 @@ final class HaulHubShipmentTest extends TestCase
         $this->postJson($this->ops($co,$id)."/pod/$pod/scan",['result'=>'clean','reason'=>'forged'])->assertForbidden(); $admin=$this->admin(); $this->login($admin); $this->scanPod($co,$id,$pod); $this->login($s); $this->get($url)->assertOk()->assertHeader('X-Content-Type-Options','nosniff');
         $other=$this->org($s); $this->get($this->ship($other,$id)."/pod/$pod/download",['Accept'=>'application/json'])->assertNotFound();
     }
+    public function test_manual_scan_attestation_is_disabled_outside_development(): void {
+        [$s,$so,$c,$co,$id]=$this->arrived(); $pod=$this->uploadPod($co,$id,5); $this->login($this->admin());
+        $previous=app()->environment();
+        try {
+            app()->instance('env','production');
+            // Invoke the service directly: changing environment also changes test CSRF handling.
+            try {
+                app(\App\Domain\Shipments\ShipmentService::class)->scan(request(),$co,$id,$pod,['result'=>'clean','reason'=>'Synthetic']);
+                $this->fail('Production manual scan must be disabled.');
+            } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) { $this->assertSame(503,$e->getStatusCode()); }
+        } finally { app()->instance('env',$previous); }
+        $doc=DB::table('haulhub.pod_versions')->where('id',$pod)->value('document_id');
+        $this->assertDatabaseHas('haulhub.documents',['id'=>$doc,'scan_state'=>'quarantined','scanned_at'=>null]);
+    }
     public function test_disputed_pod_requires_new_evidence_and_explicit_resolution(): void {
         [$s,$so,$c,$co,$id,$driver]=$this->arrived(); $pod=$this->uploadPod($co,$id,5); $admin=$this->admin(); $this->login($admin); $this->scanPod($co,$id,$pod); $this->login($s);
         $did=$this->decide($so,$id,$pod,6,'disputed')->assertOk()->assertJsonPath('data.status','arrived')->json('data.dispute_id'); $this->login($driver); $next=$this->uploadPod($co,$id,7);

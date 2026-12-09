@@ -91,6 +91,22 @@ final class HaulHubOrganisationTest extends TestCase
         $this->assertDatabaseHas('haulhub.documents',['id'=>$id,'scan_state'=>'quarantined','sha256'=>hash('sha256',$bytes)]);
         $this->getJson("/api/v1/admin/organisations/$org/documents/$id/download")->assertForbidden();
     }
+    public function test_compliance_evidence_purpose_and_integrity(): void {
+        $owner=$this->user(); $this->login($owner); $org=$this->company();
+        $pod=$this->doc($org,$owner,'clean');
+        DB::table('haulhub.documents')->where('id',$pod)->update(['storage_key'=>'pod/'.Str::uuid().'/'.$pod]);
+        $this->postJson("/api/v1/organisations/$org/verifications",['document_ids'=>[$pod]])->assertUnprocessable();
+        $doc=$this->doc($org,$owner,'clean');
+        $v=$this->postJson("/api/v1/organisations/$org/verifications",['document_ids'=>[$doc]])->assertCreated()->json('data.verification_id');
+        $this->login($this->admin());
+        $this->getJson("/api/v1/admin/organisations/$org/documents/$pod/download")->assertNotFound();
+        $url="/api/v1/admin/organisations/$org/documents/$doc/download";
+        $this->get($url)->assertOk()->assertHeader('X-Content-Type-Options','nosniff')->assertHeader('Referrer-Policy','no-referrer');
+        DB::table('haulhub.documents')->where('id',$doc)->increment('size_bytes');
+        $this->getJson($url)->assertConflict();
+        $this->postJson("/api/v1/admin/organisations/$org/verifications/$v/review",['decision'=>'approved','reason'=>'Synthetic review','valid_days'=>30])->assertConflict();
+        $this->assertDatabaseHas('haulhub.verification_records',['id'=>$v,'status'=>'pending']);
+    }
     public function test_invitation_issuance_stores_hash_not_plaintext(): void {
         $u=$this->user(); $this->login($u); $org=$this->company(); $email=Str::uuid().'@example.test';
         $id=$this->postJson("/api/v1/organisations/$org/invitations",['email'=>$email,'role'=>'driver'])->assertStatus(202)->assertJsonMissingPath('data.token')->json('data.invitation_id');

@@ -1,6 +1,7 @@
 <?php
 namespace App\Console\Commands;
 use App\Domain\Organisations\OrganisationService;
+use App\Support\Documents\DocumentIntegrity;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -18,7 +19,7 @@ final class HaulHubRecordDocumentScan extends Command
             $orgs->organisation($stub->owner_org_id,true);
             $d=DB::table('haulhub.documents')->where('id',$id)->lockForUpdate()->first();
             if($d->scan_state!=='quarantined') throw new \RuntimeException('Only quarantined documents may be marked.');
-            $disk=$orgs->disk(); if(!$disk->exists($d->storage_key) || !hash_equals($d->sha256,hash_file('sha256',$disk->path($d->storage_key)))) throw new \RuntimeException('File missing or hash mismatch.');
+            $disk=$orgs->disk(); if(!DocumentIntegrity::complianceKey($d) || !DocumentIntegrity::stored($disk,$d)) throw new \RuntimeException('File missing or hash mismatch.');
             DB::table('haulhub.documents')->where('id',$id)->update(['scan_state'=>$result,'scanned_at'=>now()]);
             DB::table('haulhub.audit_events')->insert(['org_id'=>$d->owner_org_id,'resource_type'=>'document','resource_id'=>$id,'action'=>'document.scan.'.$result,'reason'=>$reason,'request_id'=>(string)Str::uuid()]);
         });

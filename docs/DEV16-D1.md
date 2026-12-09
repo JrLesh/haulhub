@@ -1,0 +1,11 @@
+# DEV16-D1 — Private evidence and API hardening
+
+Baseline: DEV16-C2 (06e77ce). No database migration or frontend changes.
+
+- Existing PDF/JPEG/PNG allowlist, 10 MiB cap, private disks, quarantine, scoped permissions, and route throttles remain in place. Uploads now inspect actual temporary-file bytes with fileinfo, measure actual size, compute SHA-256, and verify the stored bytes before registering metadata. This is not a structural parser or malware scan.
+- Compliance and fleet submission, review, download and local scan recording require the canonical organisation/document key; POD evidence must use the exact shipment/document key. This prevents reuse of POD records as compliance evidence. Noncanonical legacy records are not changed automatically; review them before rollout.
+- Downloads and review verify stored size and SHA-256; missing or mismatched evidence is denied. No client-supplied storage metadata or scan state is accepted by upload endpoints. JSON and attachment responses receive nosniff and no-referrer headers; no-store remains enforced.
+- Manual POD scan attestation is now limited to local/haulhub_dev or testing/haulhub_test (actual database checked). All other environments fail closed with 503. The existing CLI compliance scan recording remains local-only. Neither mechanism scans files. Production malware scanning and trusted scan-result ingestion must be implemented before live document workflows can be enabled. Existing historical scan states are not rewritten; never promote synthetic data into production.
+- Existing throttles and sanitised error envelope remain unchanged. Reverse-proxy limits, scanner infrastructure, structural document validation, dependency audit and production TLS/security configuration are outstanding. Storage must be writable only by trusted service identities; hash checks do not defend against a privileged filesystem attacker or all concurrent file replacement races.
+
+Verification: isolated PostgreSQL haulhub_test; run HaulHubOrganisationTest, HaulHubFleetTest, HaulHubShipmentTest, HaulHubFoundationTest and dependent finance/command/notification suites because these exercise POD uploads and scans. No frontend rebuild needed. No manual scan clearance or real file submissions are needed for acceptance.

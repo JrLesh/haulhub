@@ -62,7 +62,7 @@ final class HaulHubFleetTest extends TestCase
     }
     private function admin(): HaulHubUser { $u=$this->user(); $this->org($u,'platform','administrator'); return $u; }
     private function doc(string $org,HaulHubUser $u,bool $clean=true): string {
-        $id=(string)Str::uuid(); $key='synthetic/'.$id.'.pdf'; $content='%PDF-1.4 synthetic test only';
+        $id=(string)Str::uuid(); $key=$org.'/'.$id; $content='%PDF-1.4 synthetic test only';
         app(\App\Domain\Organisations\OrganisationService::class)->disk()->put($key,$content); $this->files[]=$key;
         DB::table('haulhub.documents')->insert(['id'=>$id,'owner_org_id'=>$org,'uploaded_by'=>$u->id,'storage_key'=>$key,'mime_type'=>'application/pdf','size_bytes'=>strlen($content),'sha256'=>hash('sha256',$content),'scan_state'=>$clean?'clean':'quarantined','scanned_at'=>$clean?now():null]); return $id;
     }
@@ -115,6 +115,8 @@ final class HaulHubFleetTest extends TestCase
     public function test_cross_tenant_evidence_and_asset_access(): void {
         $c=$this->user(); $co=$this->org($c,'carrier'); [$v,$d]=$this->assets($co,$c); $other=$this->org($c,'carrier');
         $doc=$this->doc($other,$c); $this->postJson($this->path($co)."/fleet/vehicle/$v/credentials",['kind'=>'registration','document_id'=>$doc,'expires_at'=>$this->at(240)])->assertUnprocessable();
+        $pod=$this->doc($co,$c); DB::table('haulhub.documents')->where('id',$pod)->update(['storage_key'=>'pod/'.Str::uuid().'/'.$pod]);
+        $this->postJson($this->path($co)."/fleet/vehicle/$v/credentials",['kind'=>'registration','document_id'=>$pod,'expires_at'=>$this->at(240)])->assertUnprocessable();
         $this->getJson($this->path($other)."/fleet/vehicle/$v/credentials")->assertNotFound();
         $this->getJson($this->path($other).'/fleet/vehicle')->assertOk()->assertJsonCount(0,'data.records');
     }

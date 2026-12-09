@@ -15,6 +15,7 @@ class HaulHubFoundationTest extends TestCase
         $this->assertSame($response->json('meta.request_id'), $response->headers->get('X-Request-ID'));
         $this->assertNotEmpty($response->json('meta.request_id'));
         $this->assertStringContainsString('no-store', $response->headers->get('Cache-Control'));
+        $response->assertHeader('X-Content-Type-Options','nosniff')->assertHeader('Referrer-Policy','no-referrer');
     }
 
     public function test_readiness_success(): void
@@ -31,7 +32,7 @@ class HaulHubFoundationTest extends TestCase
 
     public function test_unknown_api_route_returns_json_even_without_accept_header(): void
     {
-        $this->get('/api/v1/does-not-exist')->assertNotFound()->assertJsonPath('error.code', 'NOT_FOUND')->assertJsonMissingPath('trace');
+        $this->get('/api/v1/does-not-exist')->assertNotFound()->assertJsonPath('error.code', 'NOT_FOUND')->assertJsonMissingPath('trace')->assertHeader('X-Content-Type-Options','nosniff')->assertHeader('Referrer-Policy','no-referrer');
     }
 
     public function test_wrong_http_method_preserves_allow_header(): void

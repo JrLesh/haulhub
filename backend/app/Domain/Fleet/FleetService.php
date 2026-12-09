@@ -2,6 +2,7 @@
 namespace App\Domain\Fleet;
 
 use App\Domain\Identity\AccessControl;
+use App\Support\Documents\DocumentIntegrity;
 use App\Domain\Organisations\OrganisationService;
 use App\Domain\Marketplace\FreightService;
 use App\Models\HaulHubUser;
@@ -55,7 +56,7 @@ final class FleetService
         return DB::transaction(function()use($r,$org,$kind,$id,$d){
             $u=$this->scope($org,'fleet.manage',true); $asset=$this->owned($this->table($kind),$org,$id,true);
             abort_if($asset->status==='retired',409); abort_unless(in_array($d['kind'],self::KINDS[$kind],true),422);
-            $doc=DB::table('haulhub.documents')->where('owner_org_id',$org)->where('id',$d['document_id'])->first(); abort_unless($doc && $doc->scan_state!=='rejected',422);
+            $doc=DB::table('haulhub.documents')->where('owner_org_id',$org)->where('id',$d['document_id'])->first(); abort_unless($doc && DocumentIntegrity::complianceKey($doc) && $doc->scan_state!=='rejected',422);
             abort_unless(Carbon::parse($d['expires_at'])->gt(now()),422);
             $t=$this->credentials($kind); abort_if(DB::table($t)->where($kind.'_id',$id)->where('kind',$d['kind'])->where('status','pending')->exists(),409);
             $cid=(string)Str::uuid(); DB::table($t)->insert(['id'=>$cid,$kind.'_id'=>$id,'carrier_org_id'=>$org,'document_id'=>$doc->id,'kind'=>$d['kind'],'status'=>'pending','expires_at'=>$this->freight->stamp($d['expires_at'])]);
@@ -84,7 +85,7 @@ final class FleetService
                 $doc=DB::table('haulhub.documents')->where('id',$c->document_id)->where('owner_org_id',$org)->first();
                 abort_unless($doc && $doc->scan_state==='clean' && Carbon::parse($c->expires_at)->gt(now()),409);
                 // Production approval requires evidence review; verify the exact stored file's integrity too.
-                $disk=$this->orgs->disk(); abort_unless($disk->exists($doc->storage_key) && hash_equals($doc->sha256,hash_file('sha256',$disk->path($doc->storage_key))),409);
+                $disk=$this->orgs->disk(); abort_unless(DocumentIntegrity::complianceKey($doc) && DocumentIntegrity::stored($disk,$doc),409);
             }
             DB::table($t)->where('id',$cid)->update(['status'=>$d['decision'],'reviewed_by'=>$u->id,'reviewed_at'=>$this->freight->stamp(now())]);
             if($d['decision']==='approved' && $a->status==='pending' && $this->validCredentials($kind,$a->id,now()) && ($kind!=='driver'||$this->driverMember($org,$a->user_id))) DB::table($this->table($kind))->where('id',$a->id)->update(['status'=>'approved']);

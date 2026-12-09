@@ -2,6 +2,7 @@
 namespace App\Domain\Shipments;
 
 use App\Domain\Identity\AccessControl;
+use App\Support\Documents\DocumentIntegrity;
 use App\Domain\Organisations\OrganisationService;
 use App\Domain\Marketplace\FreightService;
 use Illuminate\Http\Request;
@@ -94,14 +95,13 @@ final class ShipmentService {
         abort_unless(Str::isUuid($id),404); $p=DB::table('haulhub.pod_versions')->where('shipment_id',$shipment)->where('id',$id)->first(); abort_unless($p,404); return $p;
     }
     private function document(object $p,object $b): object {
-        $doc=DB::table('haulhub.documents')->where('id',$p->document_id)->where('owner_org_id',$b->carrier_org_id)->first(); abort_unless($doc && str_starts_with($doc->storage_key,'pod/'),404); return $doc;
+        $doc=DB::table('haulhub.documents')->where('id',$p->document_id)->where('owner_org_id',$b->carrier_org_id)->first(); abort_unless($doc && $doc->storage_key==='pod/'.$p->shipment_id.'/'.$doc->id,404); return $doc;
     }
     private function integrity(object $d): void {
-        $disk=$this->disk(); abort_unless($disk->exists($d->storage_key),404); abort_unless(hash_equals($d->sha256,hash_file('sha256',$disk->path($d->storage_key))),409,'Evidence integrity failure.');
+        $disk=$this->disk(); abort_unless($disk->exists($d->storage_key),404); abort_unless(DocumentIntegrity::stored($disk,$d),409,'Evidence integrity failure.');
     }
     public function upload(Request $r,string $org,string $id,array $d): array {
-        $f=$d['document']; $docId=(string)Str::uuid(); $pid=(string)Str::uuid(); $key='pod/'.$id.'/'.$docId; $sha=hash_file('sha256',$f->getRealPath()); $mime=$f->getMimeType(); $size=$f->getSize();
-        abort_unless($sha && $size>0 && $size<=10485760 && in_array($mime,['application/pdf','image/jpeg','image/png'],true),422);
+        $f=$d['document']; $docId=(string)Str::uuid(); $pid=(string)Str::uuid(); $key='pod/'.$id.'/'.$docId; [$sha,$mime,$size]=DocumentIntegrity::inspect($f);
         $disk=$this->disk(); $wrote=false;
         try { return DB::transaction(function()use($r,$org,$id,$d,$f,$docId,$pid,$key,$sha,$mime,$size,$disk,&$wrote){
             [$u,$s,$b,$a,$side]=$this->context($org,$id,true); abort_unless(in_array($side,['carrier','driver'],true),403); $this->checkVersion($s,$d); abort_unless($s->status==='arrived' && $a,409);
@@ -110,6 +110,7 @@ final class ShipmentService {
             if($current) { abort_if($current->status==='accepted',409); DB::table('haulhub.pod_versions')->where('id',$current->id)->update(['status'=>'superseded']); }
             $stream=fopen($f->getRealPath(),'rb'); if(!$stream) throw new \RuntimeException('Cannot read upload.');
             try { $wrote=true; if(!$disk->put($key,$stream)) throw new \RuntimeException('Cannot store evidence.'); } finally { fclose($stream); }
+            if(!DocumentIntegrity::matches($disk,$key,$sha,$size)) throw new \RuntimeException('Evidence integrity verification failed.');
             DB::table('haulhub.documents')->insert(['id'=>$docId,'owner_org_id'=>$org,'uploaded_by'=>$u->id,'storage_key'=>$key,'mime_type'=>$mime,'size_bytes'=>$size,'sha256'=>$sha,'scan_state'=>'quarantined']);
             DB::table('haulhub.pod_versions')->insert(['id'=>$pid,'shipment_id'=>$id,'document_id'=>$docId,'version'=>$ver,'submitted_by'=>$u->id,'status'=>'pending_review']);
             // Increment aggregate version so a stale acceptance cannot target newly superseded evidence.
@@ -118,6 +119,10 @@ final class ShipmentService {
         }); } catch(\Throwable $e) { if($wrote) try{$disk->delete($key);}catch(\Throwable $ignored){Log::warning('HaulHub POD cleanup failed');} throw $e; }
     }
     public function scan(Request $r,string $org,string $id,string $pid,array $d): array {
+        // Manual attestation is a development fixture, not a malware scanner.
+        abort_unless(app()->environment('local','testing'),503);
+        $expected=app()->environment('testing')?'haulhub_test':'haulhub_dev';
+        abort_unless(DB::connection()->getDatabaseName()===$expected && DB::selectOne('SELECT current_database() AS name')->name===$expected,503);
         return DB::transaction(function()use($r,$org,$id,$pid,$d){
             [$u,$s,$b]=$this->context($org,$id,true,true); $p=$this->pod($id,$pid); $doc=$this->document($p,$b); abort_unless($doc->scan_state==='quarantined',409); $this->integrity($doc);
             DB::table('haulhub.documents')->where('id',$doc->id)->update(['scan_state'=>$d['result'],'scanned_at'=>now()]);
@@ -127,7 +132,7 @@ final class ShipmentService {
     public function download(Request $r,string $org,string $id,string $pid,bool $admin=false) {
         [$u,$s,$b]=$this->context($org,$id,false,$admin); $p=$this->pod($id,$pid); $doc=$this->document($p,$b); abort_unless($doc->scan_state==='clean',404); $this->integrity($doc);
         $this->orgs->audit($r,$u->id,$org,'pod.downloaded','pod',$pid); $ext=['application/pdf'=>'pdf','image/jpeg'=>'jpg','image/png'=>'png'][$doc->mime_type];
-        return $this->disk()->download($doc->storage_key,$pid.'.'.$ext,['Content-Type'=>'application/octet-stream','X-Content-Type-Options'=>'nosniff','Cache-Control'=>'private, no-store']);
+        return $this->disk()->download($doc->storage_key,$pid.'.'.$ext,['Content-Type'=>'application/octet-stream','X-Content-Type-Options'=>'nosniff','Cache-Control'=>'private, no-store','Referrer-Policy'=>'no-referrer']);
     }
     public function decision(Request $r,string $org,string $id,string $pid,array $d): array {
         return DB::transaction(function()use($r,$org,$id,$pid,$d){

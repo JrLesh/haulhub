@@ -34,6 +34,6 @@ final class ApiResponse
     {
         $id = self::requestId($request);
         $body['meta'] = ['request_id' => $id];
-        return response()->json($body, $status, ['X-Request-ID' => $id, 'Cache-Control' => 'no-store']);
+        return response()->json($body, $status, ['X-Request-ID' => $id, 'Cache-Control' => 'no-store', 'X-Content-Type-Options' => 'nosniff', 'Referrer-Policy' => 'no-referrer']);
     }
 }
