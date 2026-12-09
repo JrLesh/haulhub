@@ -40,7 +40,7 @@ final class ProductionReadiness
     public static function blockers(): array
     {
         return [
-            'Production administrator and reviewer provisioning is not implemented.',
+            'Production privileged provisioning requires staging validation, operator access controls and an approved recovery procedure.',
             'Trusted production malware scanning is not implemented.',
             'Finance operations are restricted to local/testing.',
             'Notification processing is restricted to local/testing.',
