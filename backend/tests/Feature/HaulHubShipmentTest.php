@@ -2,7 +2,7 @@
 namespace Tests\Feature;
 use App\Models\HaulHubUser;
 use Illuminate\Support\Facades\{DB,Hash};
-use Illuminate\Support\Str;
+use Illuminate\Support\{Str,Carbon};
 use Tests\TestCase;
 
 final class HaulHubShipmentTest extends TestCase
@@ -121,6 +121,47 @@ final class HaulHubShipmentTest extends TestCase
         $a=$this->progress($co,$id,'collected',2,$key)->assertOk()->json('data'); $this->assertSame($a,$this->progress($co,$id,'collected',2,$key)->assertOk()->json('data'));
         $this->progress($co,$id,'in_transit',3,$key)->assertConflict(); $this->progress($co,$id,'in_transit',2)->assertConflict(); $this->progress($co,$id,'in_transit',3)->assertOk();
         $this->assertSame(1,DB::table('haulhub.shipment_events')->where('shipment_id',$id)->where('client_event_id',$key)->count());
+    }
+    public function test_early_collection_is_blocked_until_pickup_start_without_consuming_event_key(): void {
+        [$s,$so,$c,$co,$id,$driver,$aid]=$this->assigned();
+        $a=DB::table('haulhub.assignments')->where('id',$aid)->first();
+        $load=DB::table('haulhub.shipments as s')->join('haulhub.bookings as b','b.id','=','s.booking_id')->where('s.id',$id)->value('b.load_id');
+        $pickup=DB::table('haulhub.load_stops')->where('load_id',$load)->where('kind','pickup')->first();
+        $key=(string)Str::uuid();
+        $this->travelTo(Carbon::parse($a->reserved_from)->subSecond());
+        $this->progress($co,$id,'collected',2,$key)->assertConflict()->assertJsonPath('error.message','Collection is outside the active reservation. Contact dispatch.');
+        $this->travelTo(Carbon::parse($pickup->window_start)->subSecond());
+        $this->progress($co,$id,'collected',2,$key)->assertConflict()->assertJsonPath('error.message','Collection cannot be recorded before the agreed pickup window.');
+        $this->assertDatabaseHas('haulhub.shipments',['id'=>$id,'status'=>'assigned','version'=>2]);
+        $this->assertDatabaseMissing('haulhub.shipment_events',['shipment_id'=>$id,'client_event_id'=>$key]);
+        $this->travelTo(Carbon::parse($pickup->window_start));
+        $receipt=$this->progress($co,$id,'collected',2,$key)->assertOk()->json('data');
+        $this->assertSame($receipt,$this->progress($co,$id,'collected',2,$key)->assertOk()->json('data'));
+        $this->getJson($this->ship($co,$id))->assertOk()->assertJsonPath('data.stops.0.kind','pickup')->assertJsonPath('data.events.1.schedule_timing','on_time');
+    }
+    public function test_late_collection_and_early_arrival_remain_recordable(): void {
+        [$s,$so,$c,$co,$id]=$this->assigned();
+        $load=DB::table('haulhub.shipments as s')->join('haulhub.bookings as b','b.id','=','s.booking_id')->where('s.id',$id)->value('b.load_id');
+        $pickup=DB::table('haulhub.load_stops')->where('load_id',$load)->where('kind','pickup')->first();
+        $this->travelTo(Carbon::parse($pickup->window_end)->addSecond());
+        $this->progress($co,$id,'collected',2)->assertOk();
+        $this->progress($co,$id,'in_transit',3)->assertOk();
+        $this->progress($co,$id,'arrived',4)->assertOk();
+        $this->login($s);
+        $this->getJson($this->ship($so,$id))->assertOk()->assertJsonPath('data.events.1.schedule_timing','late')->assertJsonPath('data.events.3.schedule_timing','early');
+    }
+    public function test_reservation_end_blocks_collection_but_not_late_arrival_reporting(): void {
+        [$s,$so,$c,$co,$id,$driver,$aid]=$this->assigned();
+        $a=DB::table('haulhub.assignments')->where('id',$aid)->first();
+        $this->travelTo(Carbon::parse($a->reserved_until));
+        $this->progress($co,$id,'collected',2)->assertConflict()->assertJsonPath('error.message','Collection is outside the active reservation. Contact dispatch.');
+        $this->assertDatabaseHas('haulhub.shipments',['id'=>$id,'status'=>'assigned','version'=>2]);
+        $this->travelTo(Carbon::parse($a->reserved_from)->addHours(2));
+        $this->progress($co,$id,'collected',2)->assertOk();
+        $this->progress($co,$id,'in_transit',3)->assertOk();
+        $this->travelTo(Carbon::parse($a->reserved_until)->addMinute());
+        $this->progress($co,$id,'arrived',4)->assertOk();
+        $this->getJson($this->ship($co,$id))->assertOk()->assertJsonPath('data.events.3.schedule_timing','late');
     }
     public function test_tenant_driver_and_role_isolation(): void {
         [$s,$so,$c,$co,$id,$driver]=$this->assigned(); $outsider=$this->user(); $this->member($outsider,$co,'driver'); $this->login($outsider); $this->getJson($this->ship($co,$id))->assertNotFound(); $this->progress($co,$id,'collected',2)->assertNotFound();

@@ -33,8 +33,8 @@ final class ShipmentService {
         return [$u,$s,$b,$a,$side];
     }
     private function checkVersion(object $s,array $d): void { abort_unless((int)$s->version===(int)$d['version'],409,'Shipment changed. Refresh and retry.'); }
-    private function event(Request $r,string $org,object $u,object $s,string $type,string $to,string $key,?string $reason=null): array {
-        DB::table('haulhub.shipment_events')->insert(['shipment_id'=>$s->id,'actor_user_id'=>$u->id,'client_event_id'=>$key,'expected_version'=>$s->version,'event_type'=>$type,'from_status'=>$s->status,'to_status'=>$to,'reason'=>$reason]);
+    private function event(Request $r,string $org,object $u,object $s,string $type,string $to,string $key,?string $reason=null,?Carbon $at=null): array {
+        DB::table('haulhub.shipment_events')->insert(['shipment_id'=>$s->id,'actor_user_id'=>$u->id,'client_event_id'=>$key,'expected_version'=>$s->version,'event_type'=>$type,'from_status'=>$s->status,'to_status'=>$to,'reason'=>$reason]+($at?['created_at'=>$this->freight->stamp($at)]:[]));
         DB::table('haulhub.shipments')->where('id',$s->id)->update(['status'=>$to,'version'=>$s->version+1]);
         $this->orgs->audit($r,$u->id,$org,'shipment.'.$type,'shipment',$s->id,$reason);
         $this->notify($s->id,'shipment.'.$type);
@@ -55,22 +55,39 @@ final class ShipmentService {
             if($old=$this->replay($u,$s,$d)) return $old;
             $this->checkVersion($s,$d); $next=['assigned'=>'collected','collected'=>'in_transit','in_transit'=>'arrived'];
             abort_unless($a && ($next[$s->status]??null)===$d['event'],409,'Invalid shipment transition.');
+            // Use one server timestamp for the gate and the immutable event record.
+            $at=now()->startOfSecond();
             if($s->status==='assigned') {
-                abort_unless($this->orgs->eligible($org) && $a->driver_status==='approved' && now()->gte(Carbon::parse($a->reserved_from)) && now()->lt(Carbon::parse($a->reserved_until)),409,'Assignment is not currently eligible for collection.');
+                abort_unless($at->gte(Carbon::parse($a->reserved_from)) && $at->lt(Carbon::parse($a->reserved_until)),409,'Collection is outside the active reservation. Contact dispatch.');
+                $pickup=DB::table('haulhub.load_stops')->where('load_id',$b->load_id)->where('kind','pickup')->first();
+                abort_unless($pickup,409,'Pickup schedule is unavailable. Contact dispatch.');
+                abort_if($at->lt(Carbon::parse($pickup->window_start)),409,'Collection cannot be recorded before the agreed pickup window.');
+                abort_unless($this->orgs->eligible($org) && $a->driver_status==='approved',409,'Assignment is not currently eligible for collection.');
                 abort_unless(Carbon::parse($this->orgs->latest($org)->expires_at)->gte(Carbon::parse($a->reserved_until)),409,'Carrier verification expires during reservation.');
-                abort_unless(DB::table('haulhub.vehicles')->where('id',$a->vehicle_id)->where('status','approved')->exists(),409);
+                abort_unless(DB::table('haulhub.vehicles')->where('id',$a->vehicle_id)->where('status','approved')->exists(),409,'Vehicle is not approved for collection.');
                 foreach(['vehicle'=>['registration','roadworthiness'],'driver'=>['licence','professional_permit']] as $kind=>$kinds) foreach($kinds as $k) {
                     abort_unless(DB::table('haulhub.'.$kind.'_credentials as c')->join('haulhub.documents as d','d.id','=','c.document_id')->where('c.'.$kind.'_id',$a->{$kind.'_id'})->where('c.kind',$k)->where('c.status','approved')->where('d.scan_state','clean')->where('c.expires_at','>=',$a->reserved_until)->exists(),409,'Required credential missing or expired.');
                 }
             }
-            return $this->event($r,$org,$u,$s,$d['event'],$d['event'],$d['client_event_id'],$d['reason']??null);
+            return $this->event($r,$org,$u,$s,$d['event'],$d['event'],$d['client_event_id'],$d['reason']??null,$at);
         },3);
+    }
+    // Classify recorded events against the booked load's read-only schedule; do not rewrite history.
+    private function timing(object $event,object $stop): string {
+        $at=Carbon::parse($event->created_at);
+        if($at->lt(Carbon::parse($stop->window_start))) return 'early';
+        return $at->gt(Carbon::parse($stop->window_end))?'late':'on_time';
     }
     public function show(string $org,string $id,bool $admin=false): array {
         [$u,$s,$b,$a,$side]=$this->context($org,$id,false,$admin);
         $events=DB::table('haulhub.shipment_events')->where('shipment_id',$id)->orderBy('expected_version')->orderBy('id')->get(['id','event_type','from_status','to_status','reason','created_at','expected_version']);
         $pods=DB::table('haulhub.pod_versions as p')->join('haulhub.documents as d','d.id','=','p.document_id')->where('p.shipment_id',$id)->orderByDesc('p.version')->get(['p.id','p.version','p.status','p.reason','p.created_at','p.reviewed_at','d.scan_state','d.mime_type','d.size_bytes']);
-        $stops=DB::table('haulhub.load_stops')->where('load_id',$b->load_id)->orderBy('kind')->get(['kind','region','city','address','contact_name','contact_phone','instructions','window_start','window_end']);
+        $stops=DB::table('haulhub.load_stops')->where('load_id',$b->load_id)->orderByRaw("CASE WHEN kind = 'pickup' THEN 0 ELSE 1 END")->get(['kind','region','city','address','contact_name','contact_phone','instructions','window_start','window_end']);
+        $byKind=$stops->keyBy('kind');
+        foreach($events as $event) {
+            $kind=match($event->event_type) {'collected'=>'pickup','arrived'=>'delivery',default=>null};
+            if($kind!==null && isset($byKind[$kind])) $event->schedule_timing=$this->timing($event,$byKind[$kind]);
+        }
         return ['shipment_id'=>$id,'reference'=>$s->reference,'status'=>$s->status,'version'=>(int)$s->version,'booked_at'=>$s->created_at,'stops'=>$stops,'events'=>$events,'pod_versions'=>$pods,'incidents'=>DB::table('haulhub.incidents')->where('shipment_id',$id)->orderBy('created_at')->get(['id','kind','severity','notes','status','resolution','created_at']),'delivery_disputes'=>DB::table('haulhub.disputes')->where('shipment_id',$id)->where('kind','delivery')->get(['id','status','reason','resolution','created_at'])];
     }
     private function pod(string $shipment,string $id): object {

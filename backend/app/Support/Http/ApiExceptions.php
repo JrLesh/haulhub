@@ -36,6 +36,15 @@ final class ApiExceptions
                 $safe = [
                     'Invoice records already exist.',
                     'An invoice issuance request is already pending for this booking.',
+                    'Shipment changed. Refresh and retry.',
+                    'Invalid shipment transition.',
+                    'Collection is outside the active reservation. Contact dispatch.',
+                    'Pickup schedule is unavailable. Contact dispatch.',
+                    'Collection cannot be recorded before the agreed pickup window.',
+                    'Assignment is not currently eligible for collection.',
+                    'Carrier verification expires during reservation.',
+                    'Vehicle is not approved for collection.',
+                    'Required credential missing or expired.',
                 ];
                 if (in_array($data['message'] ?? null, $safe, true)) {
                     $message = $data['message'];
