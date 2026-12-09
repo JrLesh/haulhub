@@ -64,7 +64,7 @@ final class FinanceService {
         },3);
     }
     public function propose(Request $r,string $platform,string $kind,string $target,array $d): array {
-        return $this->write($r,$platform,'finance.review','finance.propose',['kind'=>$kind,'target'=>$target,'data'=>$d],function($u)use($r,$platform,$kind,$target,$d){
+        return $this->write($r,$platform,'finance.propose','finance.propose',['kind'=>$kind,'target'=>$target,'data'=>$d],function($u)use($r,$platform,$kind,$target,$d){
             $i=$kind==='issue'?null:$this->invoice($platform,$target); $b=$this->booking($i?->booking_id??$target,$u,true); $this->eligible($b);
             if($kind==='issue') abort_if(DB::table('haulhub.invoices')->where('booking_id',$b->id)->exists(),409,'Invoice records already exist.');
             $id=(string)Str::uuid(); DB::table('haulhub.finance_requests')->insert(['id'=>$id,'platform_org_id'=>$platform,'booking_id'=>$b->id,'invoice_id'=>$i?->id,'kind'=>$kind,'payload'=>json_encode($d,JSON_THROW_ON_ERROR),'requested_by'=>$u->id]);
@@ -111,7 +111,7 @@ final class FinanceService {
             abort_unless($p->requested_by!==$u->id,403,'Independent reviewer required.'); abort_unless($p->status==='pending',409);
             $b=$this->booking($p->booking_id,$u,true); $result=[];
             if($d['decision']==='approved') {
-                $requester=\App\Models\HaulHubUser::find($p->requested_by); abort_unless($requester && $this->access->allows($requester,$platform,'finance.review'),403,'Requester no longer authorised.'); $this->booking($p->booking_id,$requester);
+                $requester=\App\Models\HaulHubUser::find($p->requested_by); abort_unless($requester && $this->access->allows($requester,$platform,'finance.propose'),403,'Requester no longer authorised.'); $this->booking($p->booking_id,$requester);
                 $this->eligible($b); $result=$this->apply($p,$u,$platform,$b,json_decode($p->payload,true,512,JSON_THROW_ON_ERROR));
             }
             DB::table('haulhub.finance_requests')->where('id',$id)->update(['status'=>$d['decision'],'reviewed_by'=>$u->id,'reviewed_at'=>now(),'review_reason'=>$d['reason'],'result'=>json_encode($result,JSON_THROW_ON_ERROR)]);

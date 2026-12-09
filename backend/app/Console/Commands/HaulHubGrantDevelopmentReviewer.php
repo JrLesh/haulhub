@@ -10,7 +10,7 @@ use RuntimeException;
 final class HaulHubGrantDevelopmentReviewer extends Command
 {
     protected $signature = 'haulhub:development-reviewer';
-    protected $description = 'Grant the synthetic DEV15 reviewer full platform administrator access in the local development database only';
+    protected $description = 'Provision or convert the synthetic reviewer to finance-only access in the local development database only';
 
     public function handle(): int
     {
@@ -24,7 +24,7 @@ final class HaulHubGrantDevelopmentReviewer extends Command
         }
 
         $email = 'reviewer@example.test';
-        if ($this->option('no-interaction') || !$this->confirm('Grant FULL platform administrator permissions to '.$email.' for synthetic DEV15 testing only?', false)) {
+        if ($this->option('no-interaction') || !$this->confirm('Grant finance-only reviewer access to '.$email.' and remove existing DEV15 administrator role if present?', false)) {
             return self::FAILURE;
         }
 
@@ -53,22 +53,39 @@ final class HaulHubGrantDevelopmentReviewer extends Command
                 if (!$hasExistingAdmin) {
                     throw new RuntimeException('A different verified active platform administrator must already exist.');
                 }
+                $reviewer = DB::table('haulhub.roles')->where('code', 'financial_reviewer')->where('scope', 'platform')->first();
+                if (!$reviewer) throw new RuntimeException('Apply DEV16-B migration first.');
                 // Do not re-grant revoked memberships or mix this reviewer with commercial roles.
                 DB::statement('LOCK TABLE haulhub.memberships IN SHARE ROW EXCLUSIVE MODE');
-                if (DB::table('haulhub.memberships')->where('user_id', $user->id)->exists()) {
-                    throw new RuntimeException('Reviewer already has a membership record; no changes made.');
+                $memberships = DB::table('haulhub.memberships')->where('user_id', $user->id)->lockForUpdate()->get();
+                $converted = false;
+                if ($memberships->isEmpty()) {
+                    $membership = (string) Str::uuid();
+                    DB::table('haulhub.memberships')->insert(['id' => $membership, 'org_id' => $platform->id, 'user_id' => $user->id, 'status' => 'active']);
+                } else {
+                    if ($memberships->count() !== 1 || $memberships->first()->org_id !== $platform->id || $memberships->first()->status !== 'active') {
+                        throw new RuntimeException('Unexpected membership state; no changes made.');
+                    }
+                    $membership = $memberships->first()->id;
+                    $roles = DB::table('haulhub.membership_roles')->where('membership_id', $membership)->lockForUpdate()->pluck('role_id')->all();
+                    if ($roles === [$reviewer->id]) return $membership;
+                    if ($roles !== [$role->id] || !DB::table('haulhub.audit_events')->where('org_id', $platform->id)->where('resource_id', $membership)->where('action', 'administrator.development_reviewer_granted')->exists()) {
+                        throw new RuntimeException('Only the original DEV15 synthetic reviewer grant may be converted.');
+                    }
+                    DB::table('haulhub.membership_roles')->where('membership_id', $membership)->where('role_id', $role->id)->delete();
+                    $converted = true;
                 }
-                $membership = (string) Str::uuid();
-                DB::table('haulhub.memberships')->insert(['id' => $membership, 'org_id' => $platform->id, 'user_id' => $user->id, 'status' => 'active']);
-                DB::table('haulhub.membership_roles')->insert(['membership_id' => $membership, 'role_id' => $role->id]);
+                DB::table('haulhub.membership_roles')->insert(['membership_id' => $membership, 'role_id' => $reviewer->id]);
+                // Existing sessions still re-check database grants on each request.
+                DB::table('public.haulhub_sessions')->where('user_id', $user->id)->delete();
                 DB::table('haulhub.audit_events')->insert([
                     'org_id' => $platform->id,
                     'resource_type' => 'membership',
                     'resource_id' => $membership,
-                    'action' => 'administrator.development_reviewer_granted',
-                    'reason' => 'Local operator provisioning of synthetic independent DEV15 reviewer',
+                    'action' => $converted ? 'administrator.development_reviewer_restricted' : 'administrator.finance_reviewer_granted',
+                    'reason' => 'Local operator provisioning of synthetic finance-only reviewer',
                     'request_id' => (string) Str::uuid(),
-                    'metadata' => json_encode(['user_id' => $user->id, 'email' => $email, 'source' => 'local_cli'], JSON_THROW_ON_ERROR),
+                    'metadata' => json_encode(['user_id' => $user->id, 'email' => $email, 'source' => 'local_cli', 'role' => 'financial_reviewer'], JSON_THROW_ON_ERROR),
                 ]);
                 return $membership;
             });
@@ -76,7 +93,7 @@ final class HaulHubGrantDevelopmentReviewer extends Command
             $this->error($e->getMessage());
             return self::FAILURE;
         }
-        $this->info('Development reviewer granted platform administrator access.');
+        $this->info('Development reviewer has finance-only access.');
         $this->line('Membership UUID: '.$membershipId);
         return self::SUCCESS;
     }

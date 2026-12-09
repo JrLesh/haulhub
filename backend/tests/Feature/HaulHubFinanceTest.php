@@ -255,4 +255,29 @@ public function test_idempotent_proposal_and_approval_no_duplicate_invoices(): v
         try { DB::transaction(fn()=>DB::table('haulhub.settlement_entries')->insert(['invoice_id'=>$i,'kind'=>'payment','amount'=>'1050.12','recorded_by'=>$a->id,'approved_by'=>$r->id,'occurred_at'=>now()])); $this->fail('Over-allocation must fail.'); } catch(\Illuminate\Database\QueryException $e) { $this->assertSame('23514',(string)$e->getCode()); }
         $this->assertSame(0,DB::table('haulhub.settlement_entries')->where('invoice_id',$i)->count());
     }
+
+    public function test_finance_only_reviewer_can_review_but_not_propose_or_administer(): void {
+        [$s,$so,$c,$co,$b]=$this->closed();
+        $a=$this->user(); $p=$this->org($a,'platform','administrator');
+        $r=$this->user(); $this->member($r,$p,'financial_reviewer');
+        $access=app(\App\Domain\Identity\AccessControl::class);
+        $this->assertTrue($access->allows($r,$p,'finance.review'));
+        foreach (['finance.propose','platform.access','command.manage','workspace.access'] as $permission) {
+            $this->assertFalse($access->allows($r,$p,$permission));
+        }
+        $this->login($a); $req=$this->requestIssue($p,$b)->assertCreated()->json('data.request_id');
+        $this->review($p,$req)->assertForbidden();
+        $this->login($r); $this->getJson($this->base($p).'/requests')->assertOk();
+        $this->getJson($this->base($p).'/report')->assertOk();
+        $this->getJson('/api/v1/admin/command/'.$p.'/overview')->assertForbidden();
+        $this->getJson('/api/v1/admin/verifications')->assertForbidden();
+        $this->requestIssue($p,$b)->assertForbidden();
+        $pair=$this->review($p,$req)->assertOk()->json('data.result');
+        $this->getJson($this->base($p).'/invoices/'.$pair['receivable'])->assertOk();
+        $this->write($this->base($p).'/invoices/'.$pair['receivable'].'/payments',[
+            'amount'=>'10.00','external_reference'=>'SYN-DENIED','occurred_at'=>now()->subMinute()->format('Y-m-d\TH:i:sP')
+        ])->assertForbidden();
+        DB::table('haulhub.memberships')->where('org_id',$p)->where('user_id',$r->id)->update(['status'=>'revoked']);
+        $this->getJson($this->base($p).'/report')->assertForbidden();
+    }
 }

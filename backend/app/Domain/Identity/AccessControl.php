@@ -16,7 +16,7 @@ final class AccessControl
             ->join('haulhub.role_permissions as rp','rp.role_id','=','r.id')
             ->join('haulhub.permissions as p','p.id','=','rp.permission_id')
             ->where('m.user_id',$user->id)->where('m.status','active')->where('o.status','active')
-            ->whereRaw("((r.scope = 'organisation' AND ((o.kind = 'shipper' AND r.code = 'shipper') OR (o.kind = 'carrier' AND r.code IN ('transporter','driver')) OR (o.kind = 'broker' AND r.code = 'broker'))) OR (r.scope = 'platform' AND o.kind = 'platform' AND r.code = 'administrator'))");
+            ->whereRaw("((r.scope = 'organisation' AND ((o.kind = 'shipper' AND r.code = 'shipper') OR (o.kind = 'carrier' AND r.code IN ('transporter','driver')) OR (o.kind = 'broker' AND r.code = 'broker'))) OR (r.scope = 'platform' AND o.kind = 'platform' AND r.code IN ('administrator','financial_reviewer')))");
     }
     public function memberships(HaulHubUser $user): array
     {

@@ -12,7 +12,7 @@ export function str(v:unknown):string{return typeof v==='string'||typeof v==='nu
 export function workspaces(grants:Grant[]):Workspace[]{
  const by=new Map<string,Workspace>();
  for(const g of grants){if(!g.organisation_id||!g.role)continue;const k=g.organisation_id+':'+g.role;const w=by.get(k)??{id:g.organisation_id,name:g.organisation_name,role:g.role,permissions:[]};if(!w.permissions.includes(g.permission))w.permissions.push(g.permission);by.set(k,w);}
- return [...by.values()].filter(w=>w.permissions.includes('workspace.access')||w.permissions.includes('platform.access'));
+ return [...by.values()].filter(w=>w.permissions.includes('workspace.access')||w.permissions.includes('platform.access')||(w.role==='financial_reviewer'&&w.permissions.includes('finance.review')));
 }
 export const segment=(s:string)=>{if(!s||s==='.'||s==='..'||/[\/\\]/.test(s))throw new Error('Invalid record identifier.');return encodeURIComponent(s);};
 export function uuid(){return crypto.randomUUID();}
