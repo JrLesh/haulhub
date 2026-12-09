@@ -280,4 +280,36 @@ public function test_idempotent_proposal_and_approval_no_duplicate_invoices(): v
         DB::table('haulhub.memberships')->where('org_id',$p)->where('user_id',$r->id)->update(['status'=>'revoked']);
         $this->getJson($this->base($p).'/report')->assertForbidden();
     }
+
+    public function test_pending_issue_is_unique_across_actors_and_platforms_and_rejection_allows_retry(): void {
+        [$s,$so,$c,$co,$b]=$this->closed(); [$a,$r,$p]=$this->financeUsers();
+        $other=$this->user(); $otherPlatform=$this->org($other,'platform','administrator');
+        $this->login($a); $key=(string)Str::uuid();
+        $req=$this->requestIssue($p,$b,$key)->assertCreated()->json('data.request_id');
+        $this->requestIssue($p,$b,$key)->assertCreated()->assertJsonPath('data.request_id',$req);
+        $this->requestIssue($p,$b)->assertConflict()->assertJsonPath('error.message','An invoice issuance request is already pending for this booking.');
+        $this->login($r); $this->requestIssue($p,$b)->assertConflict();
+        $this->login($other); $this->requestIssue($otherPlatform,$b)->assertConflict();
+        try {
+            // Nested transaction creates a savepoint so the expected constraint failure does not poison the test transaction.
+            DB::transaction(fn()=>DB::table('haulhub.finance_requests')->insert([
+                'platform_org_id'=>$otherPlatform,'booking_id'=>$b,'kind'=>'issue',
+                'payload'=>json_encode(['reason'=>'Synthetic duplicate'],JSON_THROW_ON_ERROR),'requested_by'=>$other->id,
+            ]));
+            $this->fail('Database must reject a second pending issuance request.');
+        } catch (\Illuminate\Database\QueryException $e) {
+            $this->assertSame('23505',(string)$e->getCode());
+            $this->assertStringContainsString('ux_finance_pending_issue_booking',$e->getMessage());
+        }
+        $this->assertSame(1,DB::table('haulhub.finance_requests')->where('booking_id',$b)->where('kind','issue')->where('status','pending')->count());
+        $this->login($r); $this->review($p,$req,'rejected')->assertOk();
+        $this->login($a); $next=$this->requestIssue($p,$b)->assertCreated()->json('data.request_id');
+        $this->assertNotSame($req,$next);
+        $this->login($r); $this->review($p,$next)->assertOk();
+        $this->login($a); $this->requestIssue($p,$b)->assertConflict()->assertJsonPath('error.message','Invoice records already exist.');
+        $this->assertDatabaseHas('haulhub.finance_requests',['id'=>$req,'status'=>'rejected']);
+        $this->assertDatabaseHas('haulhub.finance_requests',['id'=>$next,'status'=>'approved']);
+        $this->assertSame(2,DB::table('haulhub.invoices')->where('booking_id',$b)->count());
+        $this->assertSame(0,DB::table('haulhub.finance_requests')->where('booking_id',$b)->where('kind','issue')->where('status','pending')->count());
+    }
 }

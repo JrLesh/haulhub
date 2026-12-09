@@ -30,6 +30,17 @@ final class ApiExceptions
                 503 => ['SERVICE_UNAVAILABLE', 'Service temporarily unavailable.'],
                 default => $status >= 500 ? ['SERVER_ERROR', 'An unexpected server error occurred.'] : ['REQUEST_FAILED', 'The request could not be completed.'],
             };
+            // Only explicitly approved business messages may bypass the generic conflict response.
+            if ($status === 409 && $response instanceof \Illuminate\Http\JsonResponse) {
+                $data = $response->getData(true);
+                $safe = [
+                    'Invoice records already exist.',
+                    'An invoice issuance request is already pending for this booking.',
+                ];
+                if (in_array($data['message'] ?? null, $safe, true)) {
+                    $message = $data['message'];
+                }
+            }
             $details = [];
             if ($status === 422 && $response instanceof \Illuminate\Http\JsonResponse) {
                 $data = $response->getData(true);

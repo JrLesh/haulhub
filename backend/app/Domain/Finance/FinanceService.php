@@ -4,6 +4,7 @@ namespace App\Domain\Finance;
 use App\Domain\Identity\AccessControl;
 use App\Domain\Organisations\OrganisationService;
 use App\Domain\Quotations\QuoteMoney;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\{Str,Carbon};
@@ -66,8 +67,20 @@ final class FinanceService {
     public function propose(Request $r,string $platform,string $kind,string $target,array $d): array {
         return $this->write($r,$platform,'finance.propose','finance.propose',['kind'=>$kind,'target'=>$target,'data'=>$d],function($u)use($r,$platform,$kind,$target,$d){
             $i=$kind==='issue'?null:$this->invoice($platform,$target); $b=$this->booking($i?->booking_id??$target,$u,true); $this->eligible($b);
-            if($kind==='issue') abort_if(DB::table('haulhub.invoices')->where('booking_id',$b->id)->exists(),409,'Invoice records already exist.');
-            $id=(string)Str::uuid(); DB::table('haulhub.finance_requests')->insert(['id'=>$id,'platform_org_id'=>$platform,'booking_id'=>$b->id,'invoice_id'=>$i?->id,'kind'=>$kind,'payload'=>json_encode($d,JSON_THROW_ON_ERROR),'requested_by'=>$u->id]);
+            if($kind==='issue') {
+                abort_if(DB::table('haulhub.invoices')->where('booking_id',$b->id)->exists(),409,'Invoice records already exist.');
+                abort_if(DB::table('haulhub.finance_requests')->where('booking_id',$b->id)->where('kind','issue')->where('status','pending')->exists(),409,'An invoice issuance request is already pending for this booking.');
+            }
+            $id=(string)Str::uuid();
+            try {
+                DB::table('haulhub.finance_requests')->insert(['id'=>$id,'platform_org_id'=>$platform,'booking_id'=>$b->id,'invoice_id'=>$i?->id,'kind'=>$kind,'payload'=>json_encode($d,JSON_THROW_ON_ERROR),'requested_by'=>$u->id]);
+            } catch(QueryException $e) {
+                // The booking lock serializes normal API writes. The unique index also protects direct/concurrent inserts.
+                if($kind==='issue' && (string)$e->getCode()==='23505' && str_contains((string)($e->errorInfo[2]??''),'"ux_finance_pending_issue_booking"')) {
+                    abort(409,'An invoice issuance request is already pending for this booking.');
+                }
+                throw $e;
+            }
             $this->orgs->audit($r,$u->id,$platform,'finance.requested','finance_request',$id,$d['reason']); return ['request_id'=>$id,'status'=>'pending','kind'=>$kind];
         });
     }
