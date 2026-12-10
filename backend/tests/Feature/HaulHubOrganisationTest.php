@@ -116,4 +116,31 @@ final class HaulHubOrganisationTest extends TestCase
         $this->deleteJson("/api/v1/organisations/$org/invitations/$id")->assertOk();
         $this->assertDatabaseMissing('haulhub.invitations',['id'=>$id]);
     }
+    public function test_trusted_scan_clears_only_matching_quarantined_evidence(): void {
+        $u=$this->user(); $this->login($u); $org=$this->company();
+        $service=app(\App\Support\Documents\TrustedDocumentScan::class);
+        $id=$this->doc($org,$u); $disk=app(OrganisationService::class)->disk(); $key=$org.'/'.$id;
+        $deny=function(callable $operation): void {
+            try { $operation(); $this->fail('Expected scanner failure.'); }
+            catch (\RuntimeException $e) { $this->assertNotEmpty($e->getMessage()); }
+        };
+        $deny(fn()=>$service->scan($id,fn()=>throw new \RuntimeException('Scanner offline')));
+        $deny(fn()=>$service->scan($id,fn()=>'unknown'));
+        $deny(fn()=>$service->scan($id,function($bytes) use($disk,$key){ $disk->put($key,$bytes.'changed'); return 'clean'; }));
+        $this->assertDatabaseHas('haulhub.documents',['id'=>$id,'scan_state'=>'quarantined','scanned_at'=>null]);
+        $this->assertDatabaseMissing('haulhub.audit_events',['resource_id'=>$id,'action'=>'document.scan.clean']);
+        $deny(fn()=>$service->scan($id,fn()=>$this->fail('Corrupt bytes must not reach scanner.')));
+        $disk->put($key,'Synthetic file fixture');
+        $this->assertSame('clean',$service->scan($id,function($bytes){ $this->assertSame('Synthetic file fixture',$bytes); return 'clean'; }));
+        $this->assertDatabaseHas('haulhub.documents',['id'=>$id,'scan_state'=>'clean']);
+        $audit=DB::table('haulhub.audit_events')->where('resource_id',$id)->where('action','document.scan.clean')->first();
+        $this->assertSame(hash('sha256','Synthetic file fixture'),json_decode($audit->metadata,true)['sha256']);
+        $deny(fn()=>$service->scan($id,fn()=>'rejected'));
+        $bad=$this->doc($org,$u);
+        $this->assertSame('rejected',$service->scan($bad,fn()=>'rejected'));
+        $this->assertDatabaseHas('haulhub.documents',['id'=>$bad,'scan_state'=>'rejected']);
+        $this->assertDatabaseHas('haulhub.audit_events',['resource_id'=>$bad,'action'=>'document.scan.rejected']);
+        $this->login($this->admin());
+        $this->getJson("/api/v1/admin/organisations/$org/documents/$bad/download")->assertNotFound();
+    }
 }

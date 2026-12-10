@@ -1,0 +1,13 @@
+# Local development only; separate Compose project from PostgreSQL.
+services:
+  clamav:
+    image: clamav/clamav:stable
+    ports:
+      - "127.0.0.1:3310:3310"
+    volumes:
+      - signatures:/var/lib/clamav
+    environment:
+      FRESHCLAM_CHECKS: "12"
+    restart: unless-stopped
+volumes:
+  signatures:

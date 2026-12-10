@@ -219,4 +219,18 @@ final class HaulHubShipmentTest extends TestCase
         catch(\Illuminate\Database\QueryException $e) { $this->assertSame('23514',(string)$e->getCode()); }
         $this->assertDatabaseHas('haulhub.pod_versions',['id'=>$pod,'version'=>1,'status'=>'pending_review']);
     }
+    public function test_trusted_scan_uses_pod_storage_and_preserves_review_boundary(): void {
+        [$s,$so,$c,$co,$id]=$this->arrived(); $pod=$this->uploadPod($co,$id,5);
+        $doc=DB::table('haulhub.pod_versions')->where('id',$pod)->value('document_id');
+        $service=app(\App\Support\Documents\TrustedDocumentScan::class);
+        $this->assertSame('clean',$service->scan($doc,function($bytes){
+            $this->assertStringStartsWith('%PDF-1.4',$bytes); return 'clean';
+        }));
+        $this->assertDatabaseHas('haulhub.documents',['id'=>$doc,'scan_state'=>'clean']);
+        $this->assertDatabaseHas('haulhub.pod_versions',['id'=>$pod,'status'=>'pending_review']);
+        $this->assertDatabaseHas('haulhub.audit_events',['resource_id'=>$doc,'action'=>'document.scan.clean']);
+        $this->assertDatabaseHas('haulhub.shipments',['id'=>$id,'status'=>'arrived','version'=>6]);
+        $this->login($s); $this->get($this->ship($so,$id)."/pod/$pod/download")->assertOk();
+        $this->decide($so,$id,$pod,6)->assertOk()->assertJsonPath('data.status','delivered');
+    }
 }

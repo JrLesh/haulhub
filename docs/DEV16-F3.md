@@ -1,0 +1,13 @@
+# DEV16-F3 — Trusted ClamAV development integration
+
+Run the separate local service from the repository root: `docker compose -p haulhub-scanner -f compose.scanner.yaml up -d`. Wait for healthy status using `docker compose -p haulhub-scanner -f compose.scanner.yaml ps`. ClamAV needs roughly 3–4 GiB RAM; do not expose port 3310 externally. Local-only stable tag; record and pin a tested image digest before staging. No document mounts or database access are granted to the scanner.
+
+From backend PowerShell: `$env:HAULHUB_SCAN_ENABLED = "true"`, `php artisan config:clear`, `php artisan haulhub:scan-documents --self-test`. Self-test sends harmless bytes and the standard EICAR signature in memory, not through upload or onto disk. It does not touch document records. Never use actual malware.
+
+After verifying local environment and haulhub_dev, upload new synthetic compliance evidence (do not manually attest). Scan that exact quarantined document using `php artisan haulhub:scan-documents --document=<document UUID>`. A clean result permits normal authorised review; it does not approve the document. Infected files stay private and rejected; errors leave documents quarantined. Existing clean records are not rescanned or changed. For bounded polling use `--limit=10` (maximum 20); continue a full batch with `--after=<next cursor>` and periodically start again without a cursor to retry failures/new documents. Do not run unattended yet.
+
+The console is local-only with an explicit loopback endpoint and actual database guard. The application streams a size- and SHA-256-verified snapshot and checks storage purpose and integrity again before atomic result/audit write. The daemon is a trust boundary. No credentials, raw scanner responses or contents appear in output. Stop with `docker compose -p haulhub-scanner -f compose.scanner.yaml stop`; retain signature volume. Remove the temporary environment variable and clear config after validation.
+
+Release blockers: actual daemon test, staging security and isolation, pinned supported scanner image, fresh signature verification/monitoring, configured scan limits (including heuristic alerts on exceeded limits and encrypted content), structural PDF/image validation, automatic bounded scheduling with retry/backoff, protected storage, operational incident handling and independent review. No production verdicts are accepted by this CLI. Malware scanning does not guarantee safety. Do not migrate local clean attestations into a real production database.
+
+Protocol: https://docs.clamav.net/manual/Usage/ClamdProtocol.html ; container: https://docs.clamav.net/manual/Installing/Docker.html .
