@@ -241,6 +241,17 @@ public function test_idempotent_proposal_and_approval_no_duplicate_invoices(): v
         $id=$this->write($grant,$d)->assertCreated()->json('data.delegation_id'); $this->login($broker); $this->getJson($url)->assertOk(); $this->getJson($this->invoiceUrl($bo,$ap).'?client='.$so)->assertNotFound(); $this->requestIssue($p,$b)->assertForbidden();
         $this->login($s); $this->write($grant."/$id/revoke")->assertOk(); $this->login($broker); $this->getJson($url)->assertForbidden();
     }
+    public function test_delegation_expiry_preserves_supplied_sast_instant(): void {
+        $shipper=$this->user(); $so=$this->org($shipper,'shipper');
+        $broker=$this->user(); $bo=$this->org($broker,'broker');
+        DB::table('haulhub.organisation_owners')->insert(['org_id'=>$so,'membership_id'=>DB::table('haulhub.memberships')->where('org_id',$so)->where('user_id',$shipper->id)->value('id')]);
+        $this->login($shipper);
+        $instant=now()->addDay()->utc()->startOfSecond();
+        $sast=$instant->copy()->setTimezone('Africa/Johannesburg')->format('Y-m-d\TH:i:sP');
+        $id=$this->write($this->path($so).'/finance/delegations',['broker_org_id'=>$bo,'expires_at'=>$sast])->assertCreated()->json('data.delegation_id');
+        $stored=DB::table('haulhub.broker_delegations')->where('id',$id)->value('expires_at');
+        $this->assertSame($instant->getTimestamp(),\Illuminate\Support\Carbon::parse($stored)->getTimestamp());
+    }
     public function test_open_finance_dispute_and_revoked_reviewer_block_approval(): void {
         [$s,$so,$c,$co,$b,$shipment]=$this->closed(); [$a,$r,$p]=$this->financeUsers(); $this->login($a); $req=$this->requestIssue($p,$b)->assertCreated()->json('data.request_id');
         DB::table('haulhub.disputes')->insert(['shipment_id'=>$shipment,'raised_by'=>$s->id,'kind'=>'finance','reason'=>'Synthetic dispute']); $this->login($r); $this->review($p,$req)->assertConflict();

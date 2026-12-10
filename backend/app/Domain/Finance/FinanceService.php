@@ -155,7 +155,7 @@ final class FinanceService {
             if($id){ abort_unless(Str::isUuid($id),404); $q=DB::table('haulhub.broker_delegations')->where('id',$id)->where('client_org_id',$org)->where('scope',self::SCOPE); $old=$q->first(); abort_unless($old,404); abort_if($old->revoked_at,409); $q->update(['revoked_at'=>now()]); }
             else { $broker=$this->org($d['broker_org_id']); abort_unless($broker->kind==='broker' && $broker->status==='active',403); $expiry=Carbon::parse($d['expires_at']); abort_unless($expiry->gt(now())&&$expiry->lte(now()->addDays(30)),422,'Delegation limited to 30 days.');
                 abort_if(DB::table('haulhub.broker_delegations')->where('client_org_id',$org)->where('broker_org_id',$broker->id)->where('scope',self::SCOPE)->whereNull('revoked_at')->where('expires_at','>',now())->exists(),409,'Active delegation exists.');
-                $id=(string)Str::uuid(); DB::table('haulhub.broker_delegations')->insert(['id'=>$id,'broker_org_id'=>$broker->id,'client_org_id'=>$org,'scope'=>self::SCOPE,'granted_by'=>$u->id,'expires_at'=>$expiry]); }
+                $id=(string)Str::uuid(); DB::table('haulhub.broker_delegations')->insert(['id'=>$id,'broker_org_id'=>$broker->id,'client_org_id'=>$org,'scope'=>self::SCOPE,'granted_by'=>$u->id,'expires_at'=>$expiry->utc()->format('Y-m-d H:i:sP')]); }
             $this->orgs->audit($r,$u->id,$org,'finance.delegation.changed','broker_delegation',$id,$d['reason']); return ['delegation_id'=>$id,'scope'=>self::SCOPE];
         },$id?200:201);
     }
