@@ -57,6 +57,49 @@ final class ClamAvClient
         }
     }
 
+    /** Local clamd VERSION reports the loaded database date in the daemon's timezone (UTC in our container). */
+    public function signatureAgeSeconds(): int
+    {
+        $port = config('haulhub_scanner.port');
+        if (config('haulhub_scanner.enabled') !== true || config('haulhub_scanner.host') !== '127.0.0.1'
+            || !is_int($port) || $port < 1 || $port > 65535) {
+            throw new RuntimeException('Local scanner unavailable.');
+        }
+        $socket = @stream_socket_client('tcp://127.0.0.1:'.$port, $errno, $error, 3);
+        if ($socket === false) throw new RuntimeException('Scanner unavailable.');
+        $deadline = microtime(true) + 5;
+        try {
+            $this->write($socket, "zVERSION\0", $deadline);
+            $reply = '';
+            while (strlen($reply) < 512 && !str_contains($reply, "\0")) {
+                $this->timeout($socket, $deadline);
+                $part = @fread($socket, 512 - strlen($reply));
+                if ($part === false || $part === '' || stream_get_meta_data($socket)['timed_out']) {
+                    throw new RuntimeException('Scanner version reply incomplete.');
+                }
+                $reply .= $part;
+            }
+            return self::parseSignatureAge($reply, time());
+        } finally { fclose($socket); }
+    }
+
+    public static function parseSignatureAge(string $reply, int $now): int
+    {
+        if (!preg_match('/\AClamAV [0-9][A-Za-z0-9.+-]{0,63}\/[0-9]{1,12}\/([A-Z][a-z]{2} [A-Z][a-z]{2} {1,2}[0-9]{1,2} [0-9]{2}:[0-9]{2}:[0-9]{2} [0-9]{4})\x00\z/D', $reply, $m)) {
+            throw new RuntimeException('Unrecognised scanner version reply.');
+        }
+        $date = preg_replace('/ +/', ' ', $m[1]);
+        $parsed = \DateTimeImmutable::createFromFormat('!D M j H:i:s Y', $date, new \DateTimeZone('UTC'));
+        $errors = \DateTimeImmutable::getLastErrors();
+        if (!$parsed || ($errors !== false && ($errors['warning_count'] || $errors['error_count']))
+            || $parsed->format('D M j H:i:s Y') !== $date || $parsed->getTimestamp() > $now + 300) {
+            throw new RuntimeException('Invalid scanner database timestamp.');
+        }
+        return max(0, $now - $parsed->getTimestamp());
+    }
+
+    public const MAX_SIGNATURE_AGE = 172800;
+
     public static function parseReply(string $reply): string
     {
         if ($reply === "stream: OK\0") return 'clean';

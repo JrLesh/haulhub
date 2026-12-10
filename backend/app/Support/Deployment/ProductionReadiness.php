@@ -41,10 +41,11 @@ final class ProductionReadiness
     {
         return [
             'Production privileged provisioning requires staging validation, operator access controls and an approved recovery procedure.',
-            'Trusted ClamAV development integration requires staging validation, signature freshness, scanner limits, isolated network and scheduling before production enablement.',
+            'Trusted ClamAV development integration requires production staging validation, enforced signature freshness, scanner limits, isolated network and supervised scheduling before production enablement.',
             'Production encrypted off-site backups, key recovery, retention and isolated restoration require staging validation.',
             'Finance operations are restricted to local/testing.',
             'Notification processing is restricted to local/testing.',
+            'Production monitoring, centralised log redaction, alert delivery and worker supervision require validation.',
         ];
     }
 }

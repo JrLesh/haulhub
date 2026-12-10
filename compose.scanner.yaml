@@ -8,6 +8,7 @@ services:
       - signatures:/var/lib/clamav
     environment:
       FRESHCLAM_CHECKS: "12"
+      TZ: "UTC"
     restart: unless-stopped
 volumes:
   signatures:
