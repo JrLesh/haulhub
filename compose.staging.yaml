@@ -1,0 +1,74 @@
+# Local container deployment rehearsal only. Never expose this stack publicly.
+name: haulhub-stage
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: haulhub_stage
+      POSTGRES_USER: haulhub_stage
+      POSTGRES_PASSWORD: ${HH_STAGE_DB_PASSWORD:?Supply a separate staging secret file}
+    volumes:
+      - stage_db:/var/lib/postgresql/data
+    networks: [data]
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U haulhub_stage -d haulhub_stage']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+  backend:
+    build:
+      context: .
+      dockerfile: deploy/staging/backend.Dockerfile
+    environment:
+      APP_NAME: HaulHubStaging
+      APP_ENV: staging
+      APP_DEBUG: 'false'
+      APP_URL: http://127.0.0.1:8088
+      APP_KEY: ${HH_STAGE_APP_KEY:?Supply a separate staging secret file}
+      DB_CONNECTION: pgsql
+      DB_HOST: postgres
+      DB_PORT: '5432'
+      DB_DATABASE: haulhub_stage
+      DB_USERNAME: haulhub_stage
+      DB_PASSWORD: ${HH_STAGE_DB_PASSWORD:?Supply a separate staging secret file}
+      DB_SSLMODE: disable
+      SESSION_DRIVER: database
+      SESSION_TABLE: haulhub_sessions
+      SESSION_COOKIE: haulhub_stage_session
+      SESSION_ENCRYPT: 'true'
+      SESSION_SECURE_COOKIE: 'false'
+      SESSION_HTTP_ONLY: 'true'
+      SESSION_SAME_SITE: lax
+      CACHE_STORE: database
+      QUEUE_CONNECTION: database
+      MAIL_MAILER: array
+      LOG_CHANNEL: stderr
+      LOG_LEVEL: warning
+      HAULHUB_SCAN_ENABLED: 'false'
+      HAULHUB_SCAN_SCHEDULED: 'false'
+    volumes:
+      - stage_private:/var/www/haulhub/storage/app/private
+    networks: [web, data]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+  gateway:
+    build:
+      context: .
+      dockerfile: deploy/staging/gateway.Dockerfile
+    ports:
+      - '127.0.0.1:8088:8080'
+    networks: [edge, web]
+    depends_on: [backend]
+    restart: unless-stopped
+networks:
+  edge: {}
+  web:
+    internal: true
+  data:
+    internal: true
+volumes:
+  stage_db: {}
+  stage_private: {}
